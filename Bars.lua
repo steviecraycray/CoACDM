@@ -203,6 +203,12 @@ local FitWidth, Stretch
 -- Length of a timer bar.
 local function TimerWidth(bar) return max(20, FitWidth(bar, bar.cfg.wide)) end
 local function TimerHeight(c) return Snap(c.size) + 2 * ns.Ring(c) end
+-- "pet:Name" -> "Name", false for any other entry.
+local petName = setmetatable({}, { __index = function(t, entry)
+    local n = entry:match("^pet:(.+)$") or false
+    t[entry] = n
+    return n
+end })
 local function StyleIcon(bar, f, opts)
     local db, c = ns.db, bar.cfg
     local h = Snap(c.size * (opts.scale or 1))
@@ -294,7 +300,8 @@ local function StyleIcon(bar, f, opts)
     f.count:SetTextColor(ns.Color(db.stackColor))
     f.key:SetTextColor(ns.Color(db.keyColor))
     if c.timer then f.text:Show() else f.text:Hide() end
-    if c.keys then f.key:Show() else f.key:Hide() end
+    -- The same buff on you and on the pet has one picture: the word tells them apart.
+    if c.keys or (f.entry and not isBar and petName[f.entry]) then f.key:Show() else f.key:Hide() end
     f:EnableMouse(db.tooltips and true or false)
     f.desat, f.textColor = nil, nil
     SetActive(f, false)
@@ -530,7 +537,7 @@ local function Scan(s)
                 w.name, w.icon, w.count, w.dur, w.exp, w.mine, w.gen = name, icon, count or 0, dur or 0, exp or 0, mine, gen
             end
         end
-        if (mine or s.unit == "player") and dur and dur > 0 and dur <= 120 and id and not ids[name] and not seen[name] then
+        if (mine or s.unit == "player") and dur and dur > 0 and dur <= 120 and id and not ids[name] and not seen[name] and not ns.Useless(name) then
             seen[name] = id
         end
     end
@@ -538,6 +545,65 @@ end
 local function Aura(s, name, mine)
     local r = s.rec[name]
     if r and r.gen == s.gen and (r.mine or not mine) then return r end
+end
+
+-- Buffs of the player on their pets, entries "pet:Name". The client shows those
+-- of the pet itself; other summons are known from the combat log only. The pet
+-- counts first, then the summon that keeps the buff longest.
+local petBuffs, petTime = {}, {}     -- guid -> name -> record; name -> seconds
+local petStore = Store("pets", "HELPFUL")
+local function PetRecord(s, name, icon, count, dur, exp, id)
+    local r = s.rec[name]
+    if not r then r = {}; s.rec[name] = r end
+    if r.gen ~= s.gen then s.n = s.n + 1; s.list[s.n] = name end
+    r.gen, r.mine, r.icon, r.count, r.dur, r.exp = s.gen, true, icon, count or 0, dur or 0, exp or 0
+    return r
+end
+petStore.scan = function(s)
+    s.gen, s.n, s.dirty = s.gen + 1, 0, false
+    local own = UnitExists("pet") and UnitGUID("pet")
+    if own then
+        for i = 1, 60 do
+            local name, _, icon, count, _, dur, exp, caster, _, _, id = UnitAura("pet", i, "HELPFUL")
+            if not name then break end
+            if caster == "player" or caster == "pet" then
+                PetRecord(s, name, icon, count, dur, exp, id).own = true
+                if dur and dur > 0 and dur <= 120 then
+                    petTime[name] = dur
+                    if id and not ns.Useless(name) then ns.char.seenPet[name] = id end
+                end
+            end
+        end
+    end
+    local now = GetTime()
+    for guid, l in pairs(petBuffs) do
+        if guid ~= own then
+            for name, a in pairs(l) do
+                local r = s.rec[name]
+                if a.exp > 0 and a.exp <= now then l[name] = nil
+                elseif not r or r.gen ~= s.gen or (not r.own and a.exp > r.exp) then
+                    PetRecord(s, name, a.icon, a.count, a.dur, a.exp).own = nil
+                end
+            end
+        end
+        if not next(l) then petBuffs[guid] = nil end
+    end
+end
+-- From the combat log: a buff of the player on one of their summons.
+local function PetBuff(sub, guid, id, name, count)
+    local l = petBuffs[guid]
+    if sub == "SPELL_AURA_REMOVED" then
+        if not l or not l[name] then return end
+        l[name] = nil
+    else
+        if not l then l = {}; petBuffs[guid] = l end
+        local a = l[name]
+        if not a then a = { count = 1 }; l[name] = a end
+        local dur = petTime[name] or ns.PetAuraTime[name] or 0
+        if sub ~= "SPELL_AURA_REMOVED_DOSE" then a.dur, a.exp = dur, dur > 0 and GetTime() + dur or 0 end
+        a.icon, a.count = select(2, ns.SpellInfo(id)), count or (sub == "SPELL_AURA_APPLIED" and 1) or a.count
+    end
+    petStore.dirty, dirtyAura = true, true
 end
 
 --------------------------------------------------------------------------------
@@ -897,7 +963,7 @@ local function SetEntry(bar, f, entry, isAura)
     f:SetAlpha(1)
     ns.StopGlow(f)
     SetString(f.count, "")
-    SetString(f.key, not isAura and keyOf[entry] or "")
+    SetString(f.key, isAura and (petName[entry] and "Pet" or "") or keyOf[entry] or "")
     if f.sb then SetString(f.sb.name, f.opts.label or name) end
     SetTint(f, 1, 1, 1)
     bar.relayout = true
@@ -1032,7 +1098,8 @@ local function UpdateAuraBar(bar, now)
     local n = 0
     for _, entry in ipairs(bar.list) do
         local opts = ns.IconOpts(bar.key, entry) or NONE
-        local a = Aura(store, entry, c.mine)
+        local pet = c.kind == "buff" and petName[entry]
+        local a = Aura(pet and petStore or store, pet or entry, c.mine)
         Alert(bar, entry, opts, a and "gain" or "lost", a and a.icon or nil)
         local miss = opts.missing or (c.showMissing and "show") or "hide"
         if a and miss ~= "only" then
@@ -1270,10 +1337,11 @@ local function Follow(bar)
     local c = bar.cfg
     local to = (c.side == "TOP" or c.side == "BOTTOM") and ns.AnchorFrame(bar.key)
     if not to or not to.cfg then return end
-    if to.isRes then return to.box and to.box.w end
+    if to.isRes then return to.box and to.box.w or to.collapsed and to.w or nil end
     if to.cfg.grow ~= "UP" and to.cfg.grow ~= "DOWN" then return end
     if to.cfg.style == "bar" then return ns.db.glue and to.cfg.perRow == 1 and TimerWidth(to) or nil end
-    if to.filled and to.w >= 100 then return to.w end
+    -- A row of only a few icons is no measure: bars keep their own width then.
+    if to.filled and to.w >= min(160, c.barWidth) then return to.w end
 end
 function FitWidth(bar, fit) return (fit or ns.db.glue) and Follow(bar) or Snap(bar.cfg.barWidth) end
 -- In a block a row of cooldowns becomes as wide as what it is attached to, as
@@ -1346,7 +1414,8 @@ local function BuildRes(bar)
         local around = c.borderAround or n == 1 or (gap > plain or ring > 0) and (w - left + gap) / n - gap < gap - plain + 2 * ring + 6
         if around then gap = plain end
         local step = (w - left + gap) / n
-        if step - gap < 2 * ns.px then gap = 0; step = (w - left) / n end
+        if step - gap < 2 * ns.px then gap = plain; step = (w - left + gap) / n end
+        if step - gap < ns.px then gap = 0; step = (w - left) / n end
         local tex, br, bg, bb = ns.Media("statusbar", c.texture), ns.Color(c.barBgColor)
         StyleBorder(f, c, not around)
         StyleFinish(f, c, f)
@@ -1354,7 +1423,7 @@ local function BuildRes(bar)
         for i = 1, n do
             local s = Cell(f, i)
             local x1 = Snap((i - 1) * step)
-            local x2 = Snap(i * step - gap)
+            local x2 = Snap(Snap(i * step) - gap) -- from the next cell: halves round one way only
             s:ClearAllPoints()
             s:SetPoint("TOPLEFT", f, "TOPLEFT", left + x1, 0)
             s:SetWidth(max(ns.px, x2 - x1))
@@ -1662,7 +1731,7 @@ end
 --  Summoned helpers, from the combat log
 --------------------------------------------------------------------------------
 local band = bit.band
-local MINE, GUARDIAN = 0x1, 0x2000
+local MINE, GUARDIAN, PETS = 0x1, 0x2000, 0x3000
 local LINGER = 6          -- seconds an unannounced helper stays after its last act
 local FORGET = 60         -- and one whose duration nobody knows
 local pets = {}           -- guid -> { name, icon, exp, dur, last }
@@ -1709,6 +1778,8 @@ end
 local function ForgetHelpers()
     wipe(pets)
     wipe(oldNames)
+    wipe(petBuffs)
+    petStore.dirty = true
     HelpersChanged()
 end
 local function Quiet(name)
@@ -1730,12 +1801,17 @@ local function CheckHelpers(now)
     end
 end
 local DIED = { UNIT_DIED = true, UNIT_DESTROYED = true, UNIT_DISSIPATES = true, PARTY_KILL = true, SPELL_INSTAKILL = true }
-local function CombatLog(_, sub, src, srcName, srcFlags, dst, dstName, _, spell, spellName)
+local function CombatLog(_, sub, src, srcName, srcFlags, dst, dstName, dstFlags, spell, spellName, _, auraType, count)
     if DIED[sub] then
         if dst and pets[dst] then pets[dst] = nil; HelpersChanged() end
+        if dst and petBuffs[dst] then petBuffs[dst] = nil; petStore.dirty, dirtyAura = true, true end
         return
     end
     if not srcFlags or band(srcFlags, MINE) == 0 then return end
+    if auraType == "BUFF" and dstFlags and band(dstFlags, MINE) ~= 0 and band(dstFlags, PETS) ~= 0 and sub:find("^SPELL_AURA_") then
+        if not sub:find("BROKEN") then PetBuff(sub, dst, spell, spellName, tonumber(count)) end
+        return
+    end
     if sub == "SPELL_SUMMON" then
         if not dst then return end
         local dur = stays[spell] or 0
@@ -2144,7 +2220,11 @@ local function Rebuild()
             bar.store = c.kind == "guardian" and (c.group and helpers or helpersEach) or Store(c.unit, c.kind == "buff" and "HELPFUL" or "HARMFUL")
             bar.list = ns.GetList(key)
             wipe(bar.has)
-            for _, e in ipairs(bar.list) do bar.has[e] = true end
+            bar.pets = nil
+            for _, e in ipairs(bar.list) do
+                bar.has[e] = true
+                if petName[e] then bar.pets = true end
+            end
             for _, f in ipairs(bar.icons) do f.entry = nil end
             bar.n = 0
         end
@@ -2199,7 +2279,7 @@ local function Drive(el)
         for _, bar in pairs(bars) do
             if bar.isRes then
                 if bar.def and bar:IsShown() then UpdateRes(bar, now) end
-            elseif not bar.isCD and (bar.store.fresh or bar.dirty) and bar:IsShown() then
+            elseif not bar.isCD and (bar.store.fresh or bar.dirty or (bar.pets and petStore.fresh)) and bar:IsShown() then
                 bar.dirty = nil
                 UpdateAuraBar(bar, now)
             end
@@ -2227,7 +2307,7 @@ local function Drive(el)
                 for i = 1, bar.n do
                     if TimeText(bar.icons[i], now) then
                         if bar.isCD then dirtyCD = true
-                        else bar.dirty, bar.store.dirty, dirtyAura = true, true, true end
+                        else bar.dirty, bar.store.dirty, petStore.dirty, dirtyAura = true, true, true, true end
                     end
                 end
             end
@@ -2276,6 +2356,7 @@ driver:SetScript("OnUpdate", function(_, el)
 end)
 
 local function UnitChanged(unit, forget)
+    if unit == "pet" then petStore.dirty, dirtyAura = true, true end
     for _, s in pairs(stores) do
         if s.unit == unit then s.dirty = true; dirtyAura = true end
     end
@@ -2416,14 +2497,14 @@ function ns.DrawStage(f, p, o)
     p.locked, p.tooltips = false, false
     ns.db, bars, stage = p, root.bars, root
     local ok, err = pcall(function()
-        for _ = 1, 3 do
+        for try = 1, 5 do
             ns.px = base / root.k
             root:SetScale(root.k)
             local l, r, b, t = DrawAll(p, o)
             local k = min(1, (o.w - 12) / max(1, r - l), (o.h - 12) / max(1, t - b))
             root:ClearAllPoints()
             root:SetPoint("CENTER", f, "CENTER", -(l + r) / 2, -(b + t) / 2)
-            if abs(k - root.k) < 0.01 then break end
+            if abs(k - root.k) < 0.01 or try == 5 then break end -- what is drawn fits its scale
             root.k = k
         end
     end)

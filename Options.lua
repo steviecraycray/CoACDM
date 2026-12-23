@@ -825,7 +825,7 @@ local function Pool()
     local find = strlower(strtrim(spells.search:GetText() or ""))
     for _, e in ipairs((ns.GetList(cur))) do has[e] = true end
     local function Add(e)
-        if has[e] then return end
+        if has[e] or ns.Useless(e) then return end
         has[e] = true
         if find == "" or strlower((ns.EntryInfo(e))):find(find, 1, true) then out[#out + 1] = e end
     end
@@ -836,7 +836,7 @@ local function Pool()
         for _, n in ipairs(l) do Add(n) end
     end
     if IsCD() then
-        for _, n in ipairs(ns.knownOrder) do if ns.known[n].tab > 1 then Add(n) end end
+        for _, n in ipairs(ns.knownOrder) do if not ns.known[n].general then Add(n) end end
         Add("slot:13")
         Add("slot:14")
         for _, n in ipairs(ns.knownOrder) do Add(n) end
@@ -847,8 +847,15 @@ local function Pool()
         local d = ns.SpecData()
         for _, n in ipairs(d and d[key] or {}) do Add(n) end
         Seen(key == "buff" and ns.char.seen or ns.char.seenDebuffs)
+        if key == "buff" and Bar().unit == "player" then
+            local l = {}
+            for n in pairs(ns.char.seenPet) do l[#l + 1] = "pet:" .. n end
+            table.sort(l)
+            for _, n in ipairs(l) do Add(n) end
+        end
+        if key == "buff" then for _, n in ipairs(ns.ClassBuffs[ns.class] or {}) do Add(n) end end
         for _, o in pairs(ns.Specs[ns.class] or {}) do for _, n in ipairs(o[key]) do Add(n) end end
-        for _, n in ipairs(ns.knownOrder) do if ns.known[n].tab > 1 then Add(n) end end
+        for _, n in ipairs(ns.knownOrder) do if not ns.known[n].general then Add(n) end end
     end
     return out
 end

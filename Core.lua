@@ -415,8 +415,10 @@ end
 --------------------------------------------------------------------------------
 --  Spellbook
 --------------------------------------------------------------------------------
--- ns.known[name] = { name, spellID, index, tab }; the highest rank wins (ranks
--- are listed lowest first).
+-- ns.known[name] = { name, spellID, index, tab, general }; the highest rank wins
+-- (ranks are listed lowest first). general = not from a tab of the class.
+-- The 164 teleports named so are of no use on any bar.
+function ns.Useless(name) return name:find("^Stone of Retreat") ~= nil end
 ns.known, ns.knownOrder = {}, {}
 -- While the client loads or changes the spec its book is empty or shorter for a
 -- moment. It then raises an error ("Invalid spell slot") for a spell it does not
@@ -441,11 +443,12 @@ local bookSig
 function ns.ReadSpellbook()
     local known, order, sig = {}, {}, {}
     for tab = 1, (GetNumSpellTabs and GetNumSpellTabs() or 0) do
-        local _, _, offset, num = GetSpellTabInfo(tab)
+        local tabName, _, offset, num = GetSpellTabInfo(tab)
+        local general = tab == 1 or tabName == (GENERAL or "General")
         offset, num = offset or 0, num or 0
         for i = offset + 1, offset + num do
             local name = Tell(GetBookName, i, BOOK)
-            if name and not Tell(IsPassiveSpell, i, BOOK) then
+            if name and not ns.Useless(name) and not Tell(IsPassiveSpell, i, BOOK) then
                 local link = Tell(GetSpellLink, i, BOOK)
                 local id = type(link) == "string" and tonumber(link:match("spell:(%d+)"))
                 if id then
@@ -455,7 +458,7 @@ function ns.ReadSpellbook()
                         known[name] = e
                         order[#order + 1] = name
                     end
-                    e.spellID, e.index, e.tab = id, i, tab
+                    e.spellID, e.index, e.tab, e.general = id, i, tab, general
                     sig[#sig + 1] = id
                 end
             end
@@ -497,6 +500,11 @@ function ns.EntryInfo(entry)
         item = tonumber(item)
         local name, _, _, _, _, _, _, _, _, icon = GetItemInfo(item)
         return name or entry, icon or (GetItemIcon and GetItemIcon(item)) or QUESTION, "item", item
+    end
+    local pet = entry:match("^pet:(.+)$") -- a buff on the pets of the player
+    if pet then
+        local name, icon, _, id = ns.EntryInfo(pet)
+        return name .. " (pet)", icon, "spell", ns.PetAuras[pet] or ns.char.seenPet[pet] or id
     end
     local nth = entry:match("^(.+)#%d+$") -- one of several summons of a name
     if nth then return ns.EntryInfo(nth) end
@@ -556,7 +564,8 @@ local function GuessSpec()
                 if ns.known[n] then score = score + w end
             end
         end
-        score = total > 0 and score / (total + 2) or 0
+        for _, n in ipairs(d.more) do if ns.known[n] then score = score + 1 end end
+        score = score / (total + 2)
         if score > 0 and (not best or score > bestScore or (score == bestScore and name < best)) then
             best, bestScore = name, score
         end
@@ -653,66 +662,30 @@ end
 --------------------------------------------------------------------------------
 --  Spell lists
 --------------------------------------------------------------------------------
-local RACIALS = { "Blood Fury", "Berserking", "Arcane Torrent", "War Stomp", "Will of the Forsaken",
-    "Stoneform", "Escape Artist", "Gift of the Naaru", "Every Man for Himself", "Shadowmeld" }
-local MAX_UTILITY = 20
-
+-- Essential, Utility and Buffs start with what the spec has for itself. What the
+-- whole class shares, racials, professions and trinkets are on offer in the
+-- options, never on a bar by themselves.
 local function DefaultList(bar)
     local d, out, has = ns.SpecData(), {}, {}
     local function Add(n)
         if not has[n] then has[n] = true; out[#out + 1] = n end
     end
     local function AddAll(l) for _, n in ipairs(l or {}) do Add(n) end end
-    if bar ~= "essential" and bar ~= "utility" and bar ~= "buffs" and bar ~= "debuffs" then return out end
-    if bar == "buffs" then AddAll(d and d.buff) return out end
-    if bar == "debuffs" then AddAll(d and d.debuff) return out end
-    if bar == "essential" then
-        AddAll(d and d.cd)
-        local n = 0
-        for _, e in ipairs(out) do if ns.known[e] then n = n + 1 end end
-        if n < 3 then
-            -- Low level or unusual build: whatever short cooldowns the book has.
-            for _, name in ipairs(ns.knownOrder) do
-                local cd = ns.known[name].tab > 1 and ns.BaseCooldown(name) or 0
-                if cd >= 3 and cd < 60 then Add(name) end
-            end
-        end
-        return out
-    end
-    -- utility: the spec's long cooldowns, then what the other specs of the
-    -- class press (only spells the character knows are shown).
-    AddAll(d and d.util)
-    local ess = {}
-    for _, n in ipairs(ns.GetList("essential")) do ess[n] = true end
-    local others = {}
-    for s, o in pairs(ns.Specs[ns.class] or {}) do
-        if s ~= ns.spec then
-            for _, l in ipairs({ "util", "cd" }) do
-                for _, n in ipairs(o[l]) do
-                    if not ess[n] and not has[n] and ns.known[n] and not others[n] then
-                        others[n] = true
-                        others[#others + 1] = n
-                    end
-                end
+    if not d then return out end
+    if bar == "buffs" then AddAll(d.buff)
+    elseif bar == "debuffs" then AddAll(d.debuff)
+    elseif bar == "essential" or bar == "utility" then
+        local ess = bar == "essential"
+        AddAll(ess and d.cd or d.util)
+        -- Not seen in the logs: once the character knows it, by its cooldown.
+        for _, n in ipairs(d.more) do
+            if ns.known[n] then
+                local cd = ns.BaseCooldown(n)
+                if cd >= 3 and (cd < 60) == ess then Add(n) end
             end
         end
     end
-    table.sort(others)
-    AddAll(others)
-    for _, name in ipairs(ns.knownOrder) do
-        if ns.known[name].tab > 1 and not ess[name] and ns.BaseCooldown(name) >= 60 then Add(name) end
-    end
-    local shown, cut = 0, {}
-    for _, n in ipairs(out) do
-        if not ess[n] then
-            if ns.known[n] then shown = shown + 1 end
-            if shown <= MAX_UTILITY then cut[#cut + 1] = n end
-        end
-    end
-    for _, n in ipairs(RACIALS) do if ns.known[n] then cut[#cut + 1] = n end end
-    cut[#cut + 1] = "slot:13"
-    cut[#cut + 1] = "slot:14"
-    return cut
+    return out
 end
 
 -- The list of a bar: the user's own once edited, else the spec default, which
@@ -1355,7 +1328,15 @@ f:SetScript("OnEvent", function(self, event, arg1)
         if type(CoACDMCharDB) ~= "table" then CoACDMCharDB = {} end
         ns.char = CoACDMCharDB
         Merge(ns.char, { lists = {}, specOverride = {}, seen = {}, seenDebuffs = {}, pick = {}, remind = {},
-            icons = {}, specProfile = {}, track = {}, trackTarget = {}, had = {}, summons = {}, profile = "Default" })
+            icons = {}, specProfile = {}, track = {}, trackTarget = {}, had = {}, summons = {}, seenPet = {}, profile = "Default" })
+        for _, k in ipairs({ "seen", "seenDebuffs" }) do
+            for n in pairs(ns.char[k]) do if ns.Useless(n) then ns.char[k][n] = nil end end
+        end
+        for _, set in pairs(ns.char.lists) do
+            for _, l in pairs(set) do
+                for i = #l, 1, -1 do if ns.Useless(l[i]) then tremove(l, i) end end
+            end
+        end
         -- Version 1 kept one set of settings at the top level.
         if type(CoACDMDB.profiles) ~= "table" then
             local old = {}
