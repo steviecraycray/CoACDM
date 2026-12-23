@@ -1,0 +1,13 @@
+## Interface: 30300
+## Title: CoA Cooldown Manager
+## Notes: Cooldown bars, buff and debuff trackers and buff reminders for every Conquest of Azeroth class and spec. /ccdm
+## Author: steviecraycray
+## Version: 1.0.0
+## SavedVariables: CoACDMDB
+## SavedVariablesPerCharacter: CoACDMCharDB
+
+Data.lua
+Core.lua
+Bars.lua
+Reminders.lua
+Options.lua

@@ -1,0 +1,4 @@
+* text=auto
+*.tga binary
+.gitattributes export-ignore
+.gitignore export-ignore
