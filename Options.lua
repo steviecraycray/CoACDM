@@ -885,7 +885,7 @@ local function AddTyped(box)
         if not IsCD() then ns.Print("Items go on a cooldown bar.") return end
         s = "item:" .. item
     elseif spell then
-        local name = GetSpellInfo(tonumber(spell))
+        local name = ns.SpellInfo(tonumber(spell))
         if not name then ns.Print("No spell with ID", spell) return end
         if not ns.known[name] then
             (Bar().kind == "debuff" and ns.char.seenDebuffs or Bar().kind == "guardian" and ns.char.summons or ns.char.seen)[name] = tonumber(spell)
@@ -963,7 +963,7 @@ local function IconPage(cd)
         p:Header("Buff on this icon")
         p:Check("Never show a running buff here", Get("noActive", false), Set("noActive", false))
         p:Edit("Buff or debuff with another name", Get("aura", ""), function(v)
-            if v:match("^%d+$") then v = GetSpellInfo(tonumber(v)) or v end
+            if v:match("^%d+$") then v = ns.SpellInfo(tonumber(v)) or v end
             if selected then Set("aura", "")(v) end
         end, "Name or spell ID of the effect this ability causes. Its duration is shown on the icon while it runs. Empty: the effect named like the ability.")
     end

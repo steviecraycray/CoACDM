@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed "IsUsableSpell(): Invalid spell slot" and the same error in every other spell lookup, for all classes. It stopped the bars while the client's spellbook was loading or changing.
+- Cooldowns stay as they are during that moment instead of showing the spell as ready.
+
 ## 1.0.0
 
 First public release.

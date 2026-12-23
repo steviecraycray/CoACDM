@@ -563,13 +563,13 @@ local function SlotSpell(slot)
     local kind, id, _, global = GetActionInfo(slot)
     if kind == "macro" then return id and GetMacroSpell and (GetMacroSpell(id)) or nil end
     if kind ~= "spell" then return nil end
-    local name = global and (GetSpellInfo(global))
+    local name = global and ns.SpellInfo(global)
     if name and ns.known[name] then return name end
     -- Stock 3.3.5 gives the spellbook index here, not the spell ID.
     if id and id > 0 then
-        name = GetSpellName and (GetSpellName(id, "spell"))
+        name = ns.Tell(GetSpellName, id, "spell")
         if name and ns.known[name] then return name end
-        name = GetSpellInfo(id)
+        name = ns.SpellInfo(id)
         if name and ns.known[name] then return name end
     end
 end
@@ -955,13 +955,17 @@ local function RunningAura(name, opts)
     end
 end
 
+local askAgain     -- the client did not know a spell just now
 local cdEnd = {}   -- entry -> end of its real cooldown
 local function UpdateCooldownIcon(bar, f, now)
     local kind, entry, opts, db = f.kind, f.entry, f.opts, ns.db
     local start, dur, enabled, count
     local charge
     if kind == "spell" then
-        start, dur, enabled = GetSpellCooldown(entry)
+        local ok
+        ok, start, dur, enabled = ns.Ask(GetSpellCooldown, entry)
+        -- No answer is not "ready": the icon stays as it is until there is one.
+        if not ok or not start then askAgain = true return end
         local cur, _, cs, cd = Charges(entry, f.id)
         if cur then
             count = cur
@@ -1132,8 +1136,11 @@ end
 
 local function UpdateUsable(f, hasTarget)
     if f.kind ~= "spell" then return end
-    local usable, noMana = IsUsableSpell(f.entry)
-    if hasTarget and IsSpellInRange(f.entry, "target") == 0 then
+    local ok, usable, noMana = ns.Ask(IsUsableSpell, f.entry)
+    if not ok then return end
+    local near, inRange
+    if hasTarget then near, inRange = ns.Ask(IsSpellInRange, f.entry, "target") end
+    if near and inRange == 0 then
         SetTint(f, 0.9, 0.25, 0.25)
     elseif usable then SetTint(f, 1, 1, 1)
     elseif noMana then SetTint(f, 0.45, 0.5, 1)
@@ -1329,7 +1336,7 @@ local function BuildRes(bar)
             f.icon:ClearAllPoints()
             f.icon:SetPoint("LEFT", f, "LEFT", 0, 0)
             f.icon:SetWidth(h); f.icon:SetHeight(h)
-            f.icon:SetTexture((id and select(3, GetSpellInfo(id))) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            f.icon:SetTexture((id and select(2, ns.SpellInfo(id))) or "Interface\\Icons\\INV_Misc_QuestionMark")
             f.icon:Show()
             left = h + ns.Inner(c, c.spacing)
         else f.icon:Hide() end
@@ -1734,7 +1741,7 @@ local function CombatLog(_, sub, src, srcName, srcFlags, dst, dstName, _, spell,
         local dur = stays[spell] or 0
         local name = (spellName or dstName or "Summon"):gsub(" X%d+$", "")
         if not Quiet(name) then ns.char.summons[name] = spell end
-        AddHelper(dst, name, select(3, GetSpellInfo(spell)), dur, dstName)
+        AddHelper(dst, name, select(2, ns.SpellInfo(spell)), dur, dstName)
         return
     end
     local p = pets[src]
@@ -2037,10 +2044,10 @@ end
 function ns.CursorEntry()
     local kind, a, b, c = GetCursorInfo()
     if kind == "spell" then
-        local name = a and GetSpellName and GetSpellName(a, b or "spell")
+        local name = a and ns.Tell(GetSpellName, a, b or "spell")
         if name and ns.known[name] then return name end
         for _, id in ipairs({ c or false, a or false }) do
-            name = id and GetSpellInfo(id)
+            name = id and ns.SpellInfo(id)
             if name and ns.known[name] then return name end
         end
     elseif kind == "item" and a then
@@ -2228,6 +2235,7 @@ local function Drive(el)
     end
     if tUse >= 0.2 then
         tUse, anyGlow = 0, false
+        if askAgain then askAgain, dirtyCD = nil, true end
         UpdateVisibility()
         HideClient()
         for _, bar in pairs(bars) do
@@ -2306,7 +2314,7 @@ driver:SetScript("OnEvent", function(_, event, arg1, ...)
     elseif event == "UNIT_INVENTORY_CHANGED" then
         if arg1 == "player" then dirtyLayout = true end
     elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
-        local name = arg1 and (GetSpellInfo(arg1))
+        local name = arg1 and ns.SpellInfo(arg1)
         if name then glowing[name] = event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or nil end
     else
         dirtyCD = true

@@ -418,6 +418,23 @@ end
 -- ns.known[name] = { name, spellID, index, tab }; the highest rank wins (ranks
 -- are listed lowest first).
 ns.known, ns.knownOrder = {}, {}
+-- While the client loads or changes the spec its book is empty or shorter for a
+-- moment. It then raises an error ("Invalid spell slot") for a spell it does not
+-- find, where others return nothing. first = whether it answered at all.
+function ns.Ask(fn, ...)
+    if not fn then return false end
+    return pcall(fn, ...)
+end
+local function Tell(fn, ...)
+    local ok, a = ns.Ask(fn, ...)
+    return ok and a or nil
+end
+ns.Tell = Tell
+-- Name and icon of a spell, or nothing.
+function ns.SpellInfo(s)
+    local ok, name, _, icon = ns.Ask(GetSpellInfo, s)
+    if ok then return name, icon end
+end
 local GetBookName = GetSpellName or GetSpellBookItemName
 local bookSig
 
@@ -427,9 +444,9 @@ function ns.ReadSpellbook()
         local _, _, offset, num = GetSpellTabInfo(tab)
         offset, num = offset or 0, num or 0
         for i = offset + 1, offset + num do
-            local name = GetBookName(i, BOOK)
-            if name and not (IsPassiveSpell and IsPassiveSpell(i, BOOK)) then
-                local link = GetSpellLink and GetSpellLink(i, BOOK)
+            local name = Tell(GetBookName, i, BOOK)
+            if name and not Tell(IsPassiveSpell, i, BOOK) then
+                local link = Tell(GetSpellLink, i, BOOK)
                 local id = type(link) == "string" and tonumber(link:match("spell:(%d+)"))
                 if id then
                     local e = known[name]
@@ -486,8 +503,8 @@ function ns.EntryInfo(entry)
     local e = ns.known[entry]
     local id = e and e.spellID or ns.char.summons[entry] or ns.AuraIDs[entry] or ns.char.seen[entry] or ns.char.seenDebuffs[entry]
     local icon
-    if id then icon = select(3, GetSpellInfo(id)) end
-    if not icon then icon = select(3, GetSpellInfo(entry)) end
+    if id then icon = select(2, ns.SpellInfo(id)) end
+    if not icon then icon = select(2, ns.SpellInfo(entry)) end
     return entry, icon or QUESTION, "spell", id
 end
 
@@ -605,7 +622,7 @@ function ns.TrackFor(bar)
     -- one the user named
     local d = own[v]
     if not d then d = { max = 5, own = true }; own[v] = d end
-    d.name = id and GetSpellInfo(id) or v
+    d.name = id and ns.SpellInfo(id) or v
     d.target = ns.char.trackTarget[v]
     return d, id, true
 end
