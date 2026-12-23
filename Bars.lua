@@ -1003,7 +1003,7 @@ local hasCharges = type(GetSpellCharges) == "function"
 local function Charges(name, id)
     if not hasCharges then return end
     local ok, cur, mx, start, dur = pcall(GetSpellCharges, id or name)
-    if ok and type(cur) == "number" and type(mx) == "number" and mx > 1 then
+    if ok and type(cur) == "number" and type(mx) == "number" and mx > 0 then
         return cur, mx, tonumber(start) or 0, tonumber(dur) or 0
     end
 end
@@ -1032,10 +1032,12 @@ local function UpdateCooldownIcon(bar, f, now)
         ok, start, dur, enabled = ns.Ask(GetSpellCooldown, entry)
         -- No answer is not "ready": the icon stays as it is until there is one.
         if not ok or not start then askAgain = true return end
-        local cur, _, cs, cd = Charges(entry, f.id)
+        -- With charges the time is that of the next one, as on the action bars of
+        -- the game. Without any left the spell is on cooldown until then.
+        local cur, most, cs, cd = Charges(entry, f.id)
         if cur then
-            count = cur
-            if cur > 0 and cd > 0 then charge, start, dur, enabled = true, cs, cd, 1 end
+            if most > 1 then count = cur end
+            if cur < most and cs > 0 and cd > 0 then charge, start, dur, enabled = cur > 0, cs, cd, 1 end
         end
     elseif kind == "slot" then
         start, dur, enabled = GetInventoryItemCooldown("player", f.id)
@@ -1764,8 +1766,9 @@ local function ScanHelpers(s, each)
             r.gen, r.mine, r.pet, r.count, r.icon, r.dur, r.exp, r.quiet = gen, true, true, 1, p.icon, p.dur, p.exp, p.quiet
         else
             r.count = r.count + 1
-            -- the first of them to go
-            if p.dur > 0 and (r.dur == 0 or p.exp < r.exp) then r.dur, r.exp = p.dur, p.exp end
+            -- the time of the one that stays longest: with many of them one is
+            -- always about to go
+            if p.dur > 0 and (r.dur == 0 or p.exp > r.exp) then r.dur, r.exp = p.dur, p.exp end
         end
     end
 end

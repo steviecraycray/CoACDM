@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- A spell without charges left shows the time until its next charge.
+- Summons in one icon show the time of the one that stays longest, not of the first to go.
+
 ## 1.1.0
 
 - Essential, Utility and Buffs start with the spells of your spec only. Spells of the whole class, racials, everything from the General tab and trinkets are no longer added by themselves; they stay under "Available". Lists you have edited stay as they are: "Default spells" brings the new ones.

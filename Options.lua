@@ -1442,7 +1442,7 @@ local function BuildShow(p, cd, res)
     if res then
         p:Check("Hide it", BGet("hideEmpty"), BSet("hideEmpty"), "It keeps its place.")
     elseif Bar().kind == "guardian" then
-        p:Check("One icon per kind, with their number", BGet("group"), BSet("group"), "Off: an icon for each one.")
+        p:Check("One icon per kind, with their number", BGet("group"), BSet("group"), "The time is that of the one that stays longest. Off: an icon for each one.")
         p:Drop("Order", { { "list", "as listed, then as they came" }, { "time", "soonest to go first" } }, BGet("sort"), BSet("sort"))
         p:Check("Show missing ones dimmed", BGet("showMissing"), BSet("showMissing"))
         p:Check("Add everything I summon", BGet("auto"), BSet("auto"), "Traps, portals and the like only when you put them on the bar yourself.")
