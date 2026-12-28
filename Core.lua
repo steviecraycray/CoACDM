@@ -76,6 +76,10 @@ local DEFAULTS = {
     -- behaviour
     showGCD = true, showActive = true, showDebuff = false, rangeColor = true, procGlow = true, tooltips = false,
     snap = true, grid = true,
+    -- recommended spells go on the bars as the character learns them
+    autoAdd = true,
+    -- the accent of the options window
+    uiColor = { 1, 1, 1, class = true },
     pulse = { enabled = true, all = false, min = 20, size = 90, alpha = 0.8, x = 0, y = 60 },
     order = {},
     bars = {},
@@ -102,7 +106,12 @@ local function Merge(dst, src)
         if type(dst[k]) ~= type(v) then
             dst[k] = Copy(v)
         elseif type(v) == "table" then
-            Merge(dst[k], v)
+            -- A colour is one value: one without the class flag is meant so.
+            if type(v[1]) == "number" and #v == 3 then
+                for i = 1, 3 do if type(dst[k][i]) ~= "number" then dst[k][i] = v[i] end end
+            else
+                Merge(dst[k], v)
+            end
         end
     end
 end
@@ -513,6 +522,7 @@ function ns.EntryInfo(entry)
     if nth then return ns.EntryInfo(nth) end
     local e = ns.known[entry]
     local id = e and e.spellID or ns.char.summons[entry] or ns.AuraIDs[entry] or ns.char.seen[entry] or ns.char.seenDebuffs[entry]
+        or (ns.SpellIDs[ns.class] or {})[entry]
     local icon
     if id then icon = select(2, ns.SpellInfo(id)) end
     if not icon then icon = select(2, ns.SpellInfo(entry)) end
@@ -657,6 +667,12 @@ function ns.UpdateSpec()
     ns.specKey, ns.spec = key, name
     return changed
 end
+-- name: whose default spells to use, "" = as detected.
+function ns.SetSpec(name)
+    ns.char.specOverride[ns.specKey or 0] = name ~= "" and name or nil
+    ns.UpdateSpec()
+    ns.Refresh(true)
+end
 function ns.SpecData()
     local c = ns.Specs[ns.class]
     return c and ns.spec and c[ns.spec] or nil
@@ -668,10 +684,28 @@ end
 -- Essential, Utility and Buffs start with what the spec has for itself. What the
 -- whole class shares, racials, professions and trinkets are on offer in the
 -- options, never on a bar by themselves.
-local function DefaultList(bar)
+-- Recommended spells the character met while they were added by themselves, or
+-- that the user put on a bar or took off one: [name] = true, by spec.
+local function Met()
+    local key = ns.specKey or 0
+    if not ns.char.met[key] then ns.char.met[key] = {} end
+    return ns.char.met[key]
+end
+-- all: also what waits because the user does not want new spells by themselves.
+local function DefaultList(bar, all)
     local d, out, has = ns.SpecData(), {}, {}
+    local cooldown = bar == "essential" or bar == "utility"
+    if cooldown and not all then
+        -- What the user put on an edited bar does not come back on this one.
+        for id, l in pairs(ns.char.lists[ns.specKey or 0] or {}) do
+            if id ~= bar and ns.db.bars[id] and ns.db.bars[id].kind == "cooldown" then
+                for _, n in ipairs(l) do has[n] = true end
+            end
+        end
+    end
+    local waits = cooldown and not all and not ns.db.autoAdd and Met()
     local function Add(n)
-        if not has[n] then has[n] = true; out[#out + 1] = n end
+        if not has[n] and not (waits and not waits[n]) then has[n] = true; out[#out + 1] = n end
     end
     local function AddAll(l) for _, n in ipairs(l or {}) do Add(n) end end
     if not d then return out end
@@ -694,6 +728,7 @@ end
 -- The list of a bar: the user's own once edited, else the spec default, which
 -- follows the spellbook as the character learns spells. Unknown spells stay in
 -- a saved list (a late spellbook must not lose them); the bars skip them.
+function ns.Recommended(bar) return DefaultList(bar, true) end
 local defaultCache = {}
 function ns.WipeDefaults() wipe(defaultCache) end
 function ns.GetList(bar)
@@ -733,6 +768,7 @@ local function Freeze(bar)
 end
 function ns.AddEntry(bar, entry, pos)
     Freeze(bar)
+    if Family(bar) == "cooldown" then Met()[entry] = true end
     for _, id in ipairs(ns.db.order) do
         if id ~= bar and Family(id) == Family(bar) and ns.IndexOf(ns.GetList(id), entry) then
             local o = EditList(id)
@@ -753,6 +789,7 @@ function ns.AddEntry(bar, entry, pos)
 end
 function ns.RemoveEntry(bar, entry)
     Freeze(bar)
+    if Family(bar) == "cooldown" then Met()[entry] = true end
     local l = EditList(bar)
     local at = ns.IndexOf(l, entry)
     if at then tremove(l, at) end
@@ -783,7 +820,51 @@ end
 function ns.ResetList(bar)
     local l = ns.char.lists[ns.specKey or 0]
     if l then l[bar] = nil end
+    if bar == "essential" or bar == "utility" then
+        for _, n in ipairs(DefaultList(bar, true)) do if ns.known[n] then Met()[n] = true end end
+    end
     ns.WipeDefaults()
+    ns.Fire("LISTS")
+end
+
+-- Puts recommended spells the character has just learned on their bar: on one the
+-- user has edited at its end, on others they stand by themselves. Without
+-- autoAdd they stay under Available. Returns what is new, by the bar's name.
+local older = {} -- specs whose lists are from before this was noted
+local function Learn()
+    if not ns.SpecData() or not next(ns.known) then return end
+    local key = ns.specKey or 0
+    local saved = ns.char.lists[key] or {}
+    if not ns.char.met[key] and (saved.essential or saved.utility) then older[key] = true end
+    local met, news = Met(), {}
+    for _, bar in ipairs({ "essential", "utility" }) do
+        for _, n in ipairs(DefaultList(bar, true)) do
+            if ns.known[n] and not met[n] then
+                local on
+                for _, id in ipairs(ns.db.order) do
+                    if saved[id] and Family(id) == "cooldown" then
+                        local at = ns.IndexOf(saved[id], n)
+                        if at and not ns.db.autoAdd and not older[key] then tremove(saved[id], at) else on = on or at end
+                    end
+                end
+                if ns.db.autoAdd or older[key] then
+                    met[n] = true
+                    if saved[bar] and not on and not older[key] then tinsert(saved[bar], n); on = true end
+                    if on or not saved[bar] then
+                        local name = ns.db.bars[bar].name
+                        news[name] = (news[name] and news[name] .. ", " or "") .. n
+                    end
+                end
+            end
+        end
+    end
+    ns.WipeDefaults()
+    return news
+end
+function ns.SetAutoAdd(on)
+    if not on then Learn() end -- what is there now stays
+    ns.db.autoAdd = on and true or false
+    Learn()
     ns.Fire("LISTS")
 end
 
@@ -863,9 +944,10 @@ end
 --------------------------------------------------------------------------------
 --  Profiles
 --------------------------------------------------------------------------------
--- CoACDMDB = { version, profiles = { [name] = settings }, global = {} }. The
--- character stores its profile and, if it wants, one per spec. Spell lists and
--- the options of single spells belong to the character.
+-- CoACDMDB = { version, profiles = { [name] = settings }, presets = {} }. Each
+-- character has a profile of its own, named after it (ns.char.home), and may use
+-- another one or one per spec. Spell lists, the options of single spells and the
+-- window (ns.char.ui) belong to the character.
 function ns.ProfileNames()
     local t = {}
     for n in pairs(CoACDMDB.profiles) do t[#t + 1] = n end
@@ -877,7 +959,25 @@ local function Wanted()
     local bySpec = ns.char.specProfile[ns.specKey or 0]
     if bySpec and p[bySpec] then return bySpec end
     if p[ns.char.profile] then return ns.char.profile end
-    return "Default"
+    return ns.char.home or "Default"
+end
+-- Once per character: a profile of its own. One that used the shared profile takes
+-- a copy along, a new one starts with the defaults and the setup guide.
+local fresh
+local function Adopt()
+    local char, p = ns.char, CoACDMDB.profiles
+    if char.home then return end
+    local name = UnitName("player")
+    if not name or name == "" then return end
+    char.home = name .. " - " .. (GetRealmName() or "?")
+    local shared = char.profile == "Default"
+    if not p[char.home] then p[char.home] = not fresh and shared and Copy(p.Default) or {} end
+    if shared then char.profile = char.home end
+    for k, v in pairs(char.specProfile) do if v == "Default" then char.specProfile[k] = char.home end end
+    if not fresh then
+        char.guided = true
+        if shared then ns.Print("Each character now has its own settings; this one took the shared ones along. New: a setup guide with previews, /ccdm setup") end
+    end
 end
 -- Makes one block of a profile, or takes it apart again: free bars right above
 -- or below Essential are attached to the pile that stands on it.
@@ -953,11 +1053,19 @@ function ns.NewProfile(name, from)
     return true
 end
 function ns.DeleteProfile(name)
-    if name == "Default" then return end
+    if name == "Default" or name == ns.char.home then return end
     CoACDMDB.profiles[name] = nil
-    if ns.char.profile == name then ns.char.profile = "Default" end
+    if ns.char.profile == name then ns.char.profile = ns.char.home or "Default" end
     for k, v in pairs(ns.char.specProfile) do if v == name then ns.char.specProfile[k] = nil end end
     ns.ApplyProfile()
+end
+-- Takes over the settings of another profile (of another character, say).
+function ns.CopyProfile(name)
+    local p = CoACDMDB.profiles
+    if name == ns.profile or type(p[name]) ~= "table" then return end
+    ns.undo = { profile = ns.profile, data = p[ns.profile] }
+    p[ns.profile] = Copy(p[name])
+    ns.ApplyProfile(true)
 end
 function ns.ResetProfile()
     CoACDMDB.profiles[ns.profile] = {}
@@ -1012,9 +1120,9 @@ local function Restyle(p, s)
     for _, b in pairs(p.bars) do for _, k in ipairs(STYLE_BAR) do b[k] = nil end end
     FillStyle(p, s)
 end
--- The profile in use as it would look in a style.
-function ns.StyledProfile(s)
-    local p = Copy(ns.db)
+-- A profile (the one in use) as it would look in a style.
+function ns.StyledProfile(s, base)
+    local p = Copy(base or ns.db)
     Restyle(p, s)
     return Complete(p)
 end
@@ -1124,13 +1232,13 @@ function ns.PresetProfile(data)
     end
     return Complete(p)
 end
--- What the profile in use becomes with a preset.
-function ns.PresetResult(data)
-    local old = ns.db
+-- What a profile (the one in use) becomes with a preset.
+function ns.PresetResult(data, base)
+    local old = base or ns.db
     local p = ns.PresetProfile(data)
     for id, b in pairs(old.bars) do if not p.bars[id] then p.bars[id] = Copy(b) end end
     -- Behaviour is not a matter of looks.
-    for _, k in ipairs({ "tooltips", "showGCD", "showDebuff", "rangeColor", "snap", "grid" }) do
+    for _, k in ipairs({ "tooltips", "showGCD", "showDebuff", "rangeColor", "snap", "grid", "autoAdd", "uiColor", "hideClient" }) do
         if data[k] == nil then p[k] = old[k] end
     end
     if not data.reminders then p.reminders = Copy(old.reminders) end
@@ -1230,7 +1338,8 @@ local function Read(s, i, depth)
 end
 -- spells: also the spell lists and spell options of the current spec.
 function ns.Export(spells)
-    local d = { name = ns.profile, profile = ns.db }
+    -- The name of the character is nobody's business.
+    local d = { name = ns.profile == ns.char.home and (ns.spec or "Imported") or ns.profile, profile = ns.db }
     if spells then
         d.class, d.spec, d.lists, d.icons = ns.class, ns.spec, {}, ns.char.icons
         for _, id in ipairs(ns.db.order) do d.lists[id] = ns.GetList(id) end
@@ -1259,7 +1368,7 @@ function ns.Import(str)
         for id, l in pairs(d.lists) do
             if type(id) == "string" and type(l) == "table" then
                 local c = {}
-                for _, e in ipairs(l) do if type(e) == "string" then c[#c + 1] = e end end
+                for _, e in ipairs(l) do if type(e) == "string" then c[#c + 1] = e; Met()[e] = true end end
                 lists[id] = c
             end
         end
@@ -1291,23 +1400,30 @@ end
 --------------------------------------------------------------------------------
 --  Events
 --------------------------------------------------------------------------------
+local pending, warm
 local function Refresh(force)
     local book = ns.ReadSpellbook()
     local spec = ns.UpdateSpec()
     if spec then ns.ApplyProfile() end
     if book or spec or force then
         ns.WipeDefaults()
+        local news = Learn()
+        -- After the login, in which the book comes bit by bit.
+        if news and not warm and not spec and not force then
+            for bar, l in pairs(news) do ns.Print("New on " .. bar .. ": " .. l) end
+        end
         ns.Fire("LISTS")
     end
 end
 ns.Refresh = Refresh
+-- Guide.lua replaces this. The client sees new files only after a full start.
+function ns.OpenGuide() ns.Print("The setup guide is new: close the game completely and start it again once.") end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
 local EVENTS = { "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_TALENT_UPDATE",
     "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_LEVEL_UP" }
-local pending, warm
 -- Bursts of spellbook events become one read. After login the book is read
 -- again every 2 s for two minutes: on a cold client start some class spells
 -- arrive late and without an event.
@@ -1320,7 +1436,7 @@ f:SetScript("OnUpdate", function(self, el)
     if warm then
         warm.left, warm.next = warm.left - el, warm.next - el
         if warm.next <= 0 then warm.next = 2; Refresh() end
-        if warm.left <= 0 then warm = nil end
+        if warm.left <= 0 then warm = nil; wipe(older) end
     end
     if not pending and not warm then self:Hide() end
 end)
@@ -1330,8 +1446,9 @@ f:SetScript("OnEvent", function(self, event, arg1)
         if type(CoACDMDB) ~= "table" then CoACDMDB = {} end
         if type(CoACDMCharDB) ~= "table" then CoACDMCharDB = {} end
         ns.char = CoACDMCharDB
+        fresh = type(ns.char.lists) ~= "table"
         Merge(ns.char, { lists = {}, specOverride = {}, seen = {}, seenDebuffs = {}, pick = {}, remind = {},
-            icons = {}, specProfile = {}, track = {}, trackTarget = {}, had = {}, summons = {}, seenPet = {}, profile = "Default" })
+            icons = {}, specProfile = {}, track = {}, trackTarget = {}, had = {}, summons = {}, seenPet = {}, met = {}, profile = "Default" })
         for _, k in ipairs({ "seen", "seenDebuffs" }) do
             for n in pairs(ns.char[k]) do if ns.Useless(n) then ns.char[k][n] = nil end end
         end
@@ -1354,7 +1471,9 @@ f:SetScript("OnEvent", function(self, event, arg1)
         CoACDMDB.version = 2
         for n, p in pairs(CoACDMDB.profiles) do if type(p) ~= "table" then CoACDMDB.profiles[n] = nil end end
         if type(CoACDMDB.global) ~= "table" then CoACDMDB.global = {} end
-        ns.global = CoACDMDB.global
+        -- The window and the minimap button, from when they were shared.
+        if type(ns.char.ui) ~= "table" then ns.char.ui = Copy(CoACDMDB.global) end
+        ns.global = ns.char.ui
         Merge(ns.global, { minimap = true, minimapAngle = 200, scale = 1 })
         ns.CleanIcons()
         local used = next(CoACDMDB.profiles) ~= nil
@@ -1370,6 +1489,8 @@ f:SetScript("OnEvent", function(self, event, arg1)
         -- UnitClass can be missing while the files load.
         ns.class = select(2, UnitClass("player")) or ns.class
         for _, e in ipairs(EVENTS) do pcall(self.RegisterEvent, self, e) end
+        Adopt()
+        ns.ApplyProfile()
         ns.UpdatePixel()
         FindArt()
         Refresh(true)
@@ -1407,6 +1528,8 @@ SlashCmdList.COACDM = function(msg)
         end
     elseif msg == "errors" then
         ns.ShowErrors()
+    elseif msg == "setup" or msg == "guide" then
+        ns.OpenGuide()
     elseif msg == "reset" then
         ns.ResetPositions()
     else

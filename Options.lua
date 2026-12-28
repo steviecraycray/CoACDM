@@ -2,7 +2,19 @@
 local _, ns = ...
 
 local floor, max, min = math.floor, math.max, math.min
-local ACCENT = { 0.2, 0.84, 0.65 }   -- becomes the class colour when the window is built
+local ACCENT = { 0.2, 0.84, 0.65 }   -- becomes ns.db.uiColor: the class colour or one's own
+-- What wears the accent, painted anew when it changes.
+local tints = {}
+local function Tinted(fn)
+    tints[#tints + 1] = fn
+    fn(ACCENT[1], ACCENT[2], ACCENT[3])
+end
+local function UpdateAccent()
+    local r, g, b = ns.Color(ns.db.uiColor)
+    if r == ACCENT[1] and g == ACCENT[2] and b == ACCENT[3] then return end
+    ACCENT[1], ACCENT[2], ACCENT[3] = r, g, b
+    for _, fn in ipairs(tints) do fn(r, g, b) end
+end
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local BOX = { bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 }
 
@@ -115,7 +127,7 @@ local function ShowHint(owner, title, body, below)
         hint.body:SetJustifyV("TOP")
     end
     hint.line:SetTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    hint:SetScale(win and win:IsShown() and win:GetScale() or 1)
+    hint:SetScale((win and win:IsShown() or ns.guide and ns.guide:IsShown()) and tonumber(ns.global.scale) or 1)
     hint.title:SetText(title)
     hint.body:SetWidth(0)
     hint.body:SetText(body or "")
@@ -153,6 +165,7 @@ local function Button(parent, text, w, onClick)
         end
     end
     b:SetOn(false)
+    tints[#tints + 1] = function() if b.on then b:SetOn(true) end end
     Hover(b)
     b:SetScript("OnClick", onClick)
     return b
@@ -202,10 +215,13 @@ local function Pill(parent)
     c.knob:SetWidth(12)
     c.knob:SetHeight(12)
     c.Set = function(_, on)
+        c.on = on
         c.knob:ClearAllPoints()
         if on then
             c.track:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3], 0.8)
-            c.knob:SetVertexColor(1, 1, 1, 1)
+            -- a dark knob on a bright pill
+            local k = ACCENT[1] * 0.3 + ACCENT[2] * 0.59 + ACCENT[3] * 0.11 > 0.8 and 0.1 or 1
+            c.knob:SetVertexColor(k, k, k, 1)
             c.knob:SetPoint("RIGHT", -2, 0)
         else
             c.track:SetVertexColor(0.27, 0.27, 0.29, 0.7)
@@ -213,6 +229,7 @@ local function Pill(parent)
             c.knob:SetPoint("LEFT", 2, 0)
         end
     end
+    tints[#tints + 1] = function() if c.on then c:Set(true) end end
     return c
 end
 -- An on / off switch with its label behind it.
@@ -322,8 +339,8 @@ local function OpenMenu(owner, items, value, onPick, media)
             r:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
             r.tex = r:CreateTexture(nil, "BACKGROUND")
             r.tex:SetAllPoints()
-            r.tex:SetVertexColor(ACCENT[1] * 0.5, ACCENT[2] * 0.5, ACCENT[3] * 0.5)
-            r.mark = Fill(r, ACCENT[1], ACCENT[2], ACCENT[3], 1, "ARTWORK")
+            r.mark = Fill(r, 1, 1, 1, 1, "ARTWORK")
+            Tinted(function(x, y, z) r.tex:SetVertexColor(x * 0.5, y * 0.5, z * 0.5); r.mark:SetTexture(x, y, z, 1) end)
             r.mark:SetWidth(3)
             r.mark:SetPoint("TOPLEFT")
             r.mark:SetPoint("BOTTOMLEFT")
@@ -339,7 +356,7 @@ local function OpenMenu(owner, items, value, onPick, media)
     end
     menu.items, menu.value, menu.pick, menu.media, menu.top = items, value, onPick, media, 0
     for i, it in ipairs(items) do if it[1] == value and i > ROWS then menu.top = i - 5 end end
-    menu.catch:SetScale(win and win:GetScale() or 1)
+    menu.catch:SetScale(tonumber(ns.global.scale) or 1)
     menu:SetWidth(max(170, owner:GetWidth()))
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
@@ -371,6 +388,7 @@ local function Put(p, item) p.items[#p.items + 1] = item; return item end
 function Page:Cell(f, h) return Put(self, { kind = "cell", f = f, h = h or ROW }) end
 function Page:Full(f, h) return Put(self, { kind = "full", f = f, h = h }) end
 function Page:Line() Put(self, { kind = "break" }) end
+function Page:Changed() if self.onChange then self.onChange() else Refresh() end end
 function Page:Add(w, sync, when)
     w.Sync = sync
     if when then self.items[#self.items].when = when end
@@ -460,18 +478,21 @@ function Page:Header(text, fold)
     local f = CreateFrame("Button", nil, self.frame)
     f:SetWidth(COLW * 2)
     f:SetHeight(24)
-    local mark = Fill(f, ACCENT[1], ACCENT[2], ACCENT[3], 1, "ARTWORK")
+    local mark = Fill(f, 1, 1, 1, 1, "ARTWORK")
+    Tinted(function(r, g, b) mark:SetTexture(r, g, b, 1) end)
     mark:SetWidth(2)
     mark:SetHeight(11)
     mark:SetPoint("LEFT", 1, 0)
     local fs = Text(f, strupper(text), "Section")
     fs:SetPoint("LEFT", 10, 0)
+    fs:SetWidth(COLW * 2 - 40)
+    fs:SetJustifyH("LEFT")
     f.text = fs
     local it = Put(self, { kind = "head", f = f })
     if fold then
         it.fold, it.arrow = fold, Glyph(f, "right", 12)
         it.arrow:SetPoint("RIGHT", -14, 0)
-        it.arrow:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3])
+        Tinted(function(r, g, b) it.arrow:SetVertexColor(r, g, b) end)
         if folded[fold] == nil then folded[fold] = true end
         Hover(f)
         f:SetScript("OnClick", function() folded[fold] = not folded[fold]; self:Layout() end)
@@ -507,7 +528,7 @@ function Page:Check(text, get, set, tip, when)
     local f = Row(self, text, tip, 34, "Button")
     f.pill = Pill(f)
     f.pill:SetPoint("RIGHT")
-    f:SetScript("OnClick", function() set(not get() and true or false); Refresh() end)
+    f:SetScript("OnClick", function() set(not get() and true or false); self:Changed() end)
     self:Cell(f)
     return self:Add(f, function() f.pill:Set(get() and true or false) end, when)
 end
@@ -528,7 +549,8 @@ function Page:Slider(text, lo, hi, step, get, set, tip, when)
     line:SetHeight(3)
     line:SetPoint("LEFT")
     line:SetPoint("RIGHT")
-    local done = Fill(s, ACCENT[1], ACCENT[2], ACCENT[3], 0.85, "BORDER")
+    local done = Fill(s, 1, 1, 1, 0.85, "BORDER")
+    Tinted(function(r, g, b) done:SetTexture(r, g, b, 0.85) end)
     done:SetHeight(3)
     done:SetPoint("LEFT")
     s:SetThumbTexture(FLAT) -- one that is always there; without it there is no thumb
@@ -553,8 +575,8 @@ function Page:Slider(text, lo, hi, step, get, set, tip, when)
         Show(Set(v))
     end)
     -- See-through while dragging: the bars are often behind the window.
-    s:SetScript("OnMouseDown", function() win:SetAlpha(0.3) end)
-    s:SetScript("OnMouseUp", function() win:SetAlpha(1) end)
+    s:SetScript("OnMouseDown", function() if not self.onChange then win:SetAlpha(0.3) end end)
+    s:SetScript("OnMouseUp", function() if win then win:SetAlpha(1) end end)
     e:SetScript("OnEnterPressed", function(self)
         local v = tonumber((self:GetText():gsub(",", ".")))
         if v then Set(v) end
@@ -586,7 +608,7 @@ function Page:Drop(text, choices, get, set, media, when)
         OpenMenu(b, List(), get(), function(v)
             set(v)
             if media == "sound" and v then ns.PlayAlert(v) end
-            Refresh()
+            self:Changed()
         end, media)
     end)
     b:SetPoint("RIGHT")
@@ -598,7 +620,7 @@ function Page:Drop(text, choices, get, set, media, when)
         b.sample = b:CreateTexture(nil, "BORDER")
         b.sample:SetPoint("TOPLEFT", 1, -1)
         b.sample:SetPoint("BOTTOMRIGHT", -1, 1)
-        b.sample:SetVertexColor(ACCENT[1] * 0.5, ACCENT[2] * 0.5, ACCENT[3] * 0.5)
+        Tinted(function(x, y, z) b.sample:SetVertexColor(x * 0.5, y * 0.5, z * 0.5) end)
     end
     local arrow = Glyph(b, "down", 11)
     arrow:SetVertexColor(0.7, 0.7, 0.73)
@@ -629,7 +651,7 @@ function Page:Color(text, get, set, when)
         pick.hasOpacity = false
         pick.func = nil
         pick:SetColorRGB(r, g, bl)
-        local function Take(c) set(c); f.Sync() end
+        local function Take(c) if c.class == nil then c.class = false end set(c); f.Sync() end
         pick.func = function()
             local x, y, z = pick:GetColorRGB()
             Take({ x, y, z })
@@ -640,7 +662,7 @@ function Page:Color(text, get, set, when)
     end)
     local cls = Button(f, "Class", 48, function()
         local c = ns.Copy(get())
-        c.class = not c.class or nil
+        c.class = not c.class
         set(c)
         f.Sync()
     end)
@@ -732,7 +754,7 @@ local function MakeCell(parent, used)
     b.sel = b:CreateTexture(nil, "BACKGROUND")
     b.sel:SetPoint("TOPLEFT", -2, 2)
     b.sel:SetPoint("BOTTOMRIGHT", 2, -2)
-    b.sel:SetTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    Tinted(function(x, y, z) b.sel:SetTexture(x, y, z, 1) end)
     b.sel:Hide()
     b.tex = b:CreateTexture(nil, "ARTWORK")
     b.tex:SetAllPoints()
@@ -1025,10 +1047,7 @@ local function BuildSpells(root)
         for n in pairs(ns.Specs[ns.class] or {}) do l[#l + 1] = { n, n } end
         table.sort(l, function(x, y) return x[1] < y[1] end)
         OpenMenu(b, l, ns.char.specOverride[ns.specKey or 0] or "", function(v)
-            ns.char.specOverride[ns.specKey or 0] = v ~= "" and v or nil
-            ns.UpdateSpec()
-            ns.WipeDefaults()
-            ns.Fire("LISTS")
+            ns.SetSpec(v)
         end)
     end)
     b:SetPoint("TOPRIGHT", -143, -6)
@@ -1481,8 +1500,7 @@ local function Queue(c)
     presetPage.painter:Show()
 end
 -- The middle of the user's own layout, pulled together for a small card.
-local function StyleSample(s)
-    local p = ns.StyledProfile(s)
+local function StyleSample(p, w, h)
     local b = p.bars
     local function Stack(id, to)
         local x = b[id]
@@ -1497,7 +1515,7 @@ local function StyleSample(s)
     e = b.buffs
     e.enabled, e.anchor, e.side, e.ax, e.ay, e.grow, e.align = true, b.power.side == "BOTTOM" and "power" or "essential", "BOTTOM", 0, -3, "DOWN", "CENTER"
     if e.style == "bar" then e.perRow = 1 end
-    return p, { w = STYLE_W - 2, h = 104, limit = { essential = 6, power = 1, class = 1, buffs = e.style == "bar" and 2 or 6 } }
+    return p, { w = w, h = h, limit = { essential = 6, power = 1, class = 1, buffs = e.style == "bar" and 2 or 6 } }
 end
 
 local function RefreshStyles(box)
@@ -1525,7 +1543,7 @@ local function RefreshStyles(box)
                 ns.ApplyStyle(s)
                 ns.Print("Style applied:", s.name)
             end)
-            c.Draw = function() ns.DrawStage(c.view, StyleSample(s)) end
+            c.Draw = function() ns.DrawStage(c.view, StyleSample(ns.StyledProfile(s), STYLE_W - 2, 104)) end
             styleCards[i] = c
         end
         Queue(c)
@@ -1797,7 +1815,11 @@ local function BuildGeneral(p)
     p:Check("Tooltips", DGet("tooltips"), DSet("tooltips"), "The icons then catch the mouse.")
     p:Header("The game's own interface")
     p:Check("Hide its class resource", DGet("hideClient"), DSet("hideClient"), HIDE)
+    p:Header("Spells")
+    p:Check("Add new spells of my spec automatically", DGet("autoAdd"), ns.SetAutoAdd,
+        "Recommended spells go on Essential or Utility as soon as you learn them. One you took off a bar stays off. Off: they wait under Available.")
     p:Header("Addon")
+    p:Color("Colour of this window", DGet("uiColor"), DSet("uiColor"))
     p:Check("Minimap button", function() return ns.global.minimap end, function(v) ns.global.minimap = v; ns.UpdateMinimap() end)
     p:Line()
     p:Drop("Size of this window", { { 0.8, "80 %" }, { 0.9, "90 %" }, { 1, "100 %" }, { 1.15, "115 %" }, { 1.3, "130 %" } },
@@ -1805,13 +1827,13 @@ local function BuildGeneral(p)
     p:Line()
     p:Button("Reset all positions", 160, function() ns.ResetPositions() end, true)
     p:Header("Commands")
-    p:Note("/ccdm  options     /ccdm unlock  move the bars     /ccdm reset  default positions     /ccdm status\n\n"
+    p:Note("/ccdm  options     /ccdm setup  guide     /ccdm unlock  move the bars     /ccdm reset  default positions     /ccdm status\n\n"
         .. "The default spells of each spec come from public boss logs (coac-logs.org) and the client's spell data. "
         .. "Buffs and debuffs seen in play are collected under Available on the aura bars.", 70)
 end
 
 local function BuildProfiles(p)
-    p:Note("Bars, look and positions belong to the profile. The spells on the bars belong to each character and spec.")
+    p:Note("Every character has a profile of its own: bars, look and positions. The spells on the bars belong to each character and spec.")
     p:Header("Profile")
     p:Drop("In use", function()
         local l = {}
@@ -1820,6 +1842,16 @@ local function BuildProfiles(p)
     end, function() return ns.profile end, ns.SetProfile)
     p:Check("Own profile for this spec", function() return ns.char.specProfile[ns.specKey or 0] ~= nil end, ns.SetSpecProfile,
         "Changing spec then also changes the profile.")
+    local from
+    from = p:Button("Copy settings from...", 160, function()
+        local l = {}
+        for _, n in ipairs(ns.ProfileNames()) do if n ~= ns.profile then l[#l + 1] = { n, n } end end
+        if #l == 0 then ns.Print("There is no other profile yet.") return end
+        OpenMenu(from, l, nil, function(n)
+            ns.CopyProfile(n)
+            ns.Print("Copied from", n .. ". \"Undo last change\" under Styles and presets brings the old settings back.")
+        end)
+    end)
     p:Line()
     local name = Edit(p.frame, INNER)
     p:Cell(name, 34)
@@ -1837,7 +1869,7 @@ local function BuildProfiles(p)
     p:Cell(row, 34)
     p:Button("Reset this profile", 140, function() ns.ResetProfile(); Refresh() end, true)
     p:Button("Delete this profile", 140, function()
-        if ns.profile == "Default" then ns.Print("Default stays.") return end
+        if ns.profile == "Default" or ns.profile == ns.char.home then ns.Print("The profile of the character itself stays. Reset it instead.") return end
         ns.DeleteProfile(ns.profile)
         Refresh()
     end, true)
@@ -1951,7 +1983,8 @@ local function NavRow(i)
     r.bg = r:CreateTexture(nil, "BACKGROUND")
     r.bg:SetTexture(FLAT)
     r.bg:SetAllPoints()
-    r.mark = Fill(r, ACCENT[1], ACCENT[2], ACCENT[3], 1, "ARTWORK")
+    r.mark = Fill(r, 1, 1, 1, 1, "ARTWORK")
+    Tinted(function(x, y, z) r.mark:SetTexture(x, y, z, 1) end)
     r.mark:SetWidth(3)
     r.mark:SetPoint("TOPLEFT")
     r.mark:SetPoint("BOTTOMLEFT")
@@ -1972,6 +2005,7 @@ local function NavRow(i)
         r.text:SetTextColor(v, v, v)
         if r.on then r.icon:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3], 1) else r.icon:SetVertexColor(v, v, v, 1) end
     end
+    tints[#tints + 1] = function() r:SetHot(false) end
     r:SetScript("OnClick", function() Unfocus(); if r.go then r.go() end end)
     navRows[i] = r
     return r
@@ -2068,8 +2102,10 @@ end
 
 -- The rarely needed actions of a bar; the destructive ones ask again.
 -- What the move mode borrows, so that it looks the same.
-ns.UI = { Text = Text, Button = Button, Switch = Switch, Box = Box, Glyph = Glyph, Fade = Fade, ShowHint = ShowHint, HideHint = HideHint, accent = ACCENT }
-ns.On("READY", function() ACCENT[1], ACCENT[2], ACCENT[3] = ns.ClassColor() end)
+ns.UI = { Text = Text, Button = Button, Switch = Switch, Box = Box, Glyph = Glyph, Fade = Fade, ShowHint = ShowHint, HideHint = HideHint, accent = ACCENT,
+    Tinted = Tinted, Fill = Fill, Hover = Hover, Tip = Tip, NewPage = NewPage, Unfocus = Unfocus, StyleSample = StyleSample, NAV_W = NAV_W,
+    SetGlyph = SetGlyph, ConfirmButton = ConfirmButton, CloseMenu = function() if menu then menu.catch:Hide() end end, Menu = function() return menu end }
+for _, e in ipairs({ "READY", "STYLE", "PROFILE" }) do ns.On(e, UpdateAccent) end
 local function MoreMenu(owner)
     local l = { { "copy", "Copy its look to all bars" }, { "dup", "Duplicate the bar" }, { "reset", "Reset look and position" } }
     if ns.IsCustom(cur) then l[#l + 1] = { "delete", "|cffff7070Delete the bar|r" } end
@@ -2091,9 +2127,10 @@ local function Tab(text, onClick)
     b.text = Text(b, text, "GameFontNormal")
     b.text:SetPoint("CENTER")
     b:SetWidth(max(74, b.text:GetStringWidth() + 30))
-    b.glow = Fade(b, "BACKGROUND", "VERTICAL", ACCENT[1], ACCENT[2], ACCENT[3], 0.2, 0)
+    b.glow = Fade(b, "BACKGROUND", "VERTICAL", 1, 1, 1, 0.2, 0)
     b.glow:SetAllPoints()
-    b.line = Fill(b, ACCENT[1], ACCENT[2], ACCENT[3], 1, "ARTWORK")
+    b.line = Fill(b, 1, 1, 1, 1, "ARTWORK")
+    Tinted(function(x, y, z) b.glow:SetGradientAlpha("VERTICAL", x, y, z, 0.2, x, y, z, 0); b.line:SetTexture(x, y, z, 1) end)
     b.line:SetHeight(2)
     b.line:SetPoint("BOTTOMLEFT")
     b.line:SetPoint("BOTTOMRIGHT")
@@ -2151,23 +2188,17 @@ function ns.ShowErrorCount()
     if n == 0 and not ns.glyphsMissing then win.notice:Hide() return end
     win.notice.text:SetText(n > 0 and "|cffff7070" .. n .. (n == 1 and " error" or " errors") .. ": show|r" or "|cffffd200Restart the game once|r")
     win.notice:Show()
-    win.navScroll:SetPoint("BOTTOMRIGHT", -1, 78)
+    win.navScroll:SetPoint("BOTTOMRIGHT", -1, 108)
 end
 
-local function Build()
-    ACCENT[1], ACCENT[2], ACCENT[3] = ns.ClassColor()
-    win = CreateFrame("Frame", "CoACDMOptions", UIParent)
+-- An empty window: frame, left column with the logo, title and close button.
+local function NewWindow(name, h)
+    UpdateAccent()
+    local win = CreateFrame("Frame", name, UIParent)
     win:Hide()
     win:SetWidth(936)
-    win:SetHeight(660)
+    win:SetHeight(h)
     win:SetScale(tonumber(ns.global.scale) or 1)
-    -- Beside the middle, so that the bars stay in view.
-    local at = ns.global.window
-    if type(at) == "table" and tonumber(at[1]) and tonumber(at[2]) then
-        win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2])
-    else
-        win:SetPoint("LEFT", UIParent, "LEFT", 10, 0)
-    end
     win:SetFrameStrata("DIALOG")
     win:SetToplevel(true)
     win:EnableMouse(true)
@@ -2177,7 +2208,7 @@ local function Build()
     win:SetScript("OnDragStart", win.StartMoving)
     win:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        ns.global.window = { self:GetLeft(), self:GetTop() }
+        if self.Moved then self:Moved() end
     end)
     Box(win, 0.05, 0.054, 0.063, 0.97, 1, 1, 1, 0.1)
     local halo = CreateFrame("Frame", nil, win)
@@ -2191,7 +2222,7 @@ local function Build()
     glow:SetPoint("CENTER", win, "TOPLEFT", NAV_W + 160, 20)
     glow:SetWidth(900); glow:SetHeight(260)
     glow:SetTexCoord(0, 1, 0, 1)
-    glow:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3], 0.14)
+    Tinted(function(r, g, b) glow:SetVertexColor(r, g, b, 0.14) end)
     -- Only the part inside the window: the art is cut off at its top.
     glow:ClearAllPoints()
     glow:SetPoint("TOPLEFT", win, "TOPLEFT", NAV_W, -1)
@@ -2208,19 +2239,60 @@ local function Build()
     edge:SetPoint("TOPRIGHT")
     edge:SetPoint("BOTTOMRIGHT")
     local logo = Glyph(win.nav, "logo", 30)
-    logo:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3])
+    Tinted(function(r, g, b) logo:SetVertexColor(r, g, b) end)
     logo:SetPoint("TOPLEFT", 16, -18)
     local t = Text(win.nav, "Cooldown Manager", "GameFontNormal")
     t:SetPoint("TOPLEFT", 56, -18)
     t = Text(win.nav, "Conquest of Azeroth", "Section")
     t:SetPoint("TOPLEFT", 56, -35)
-    local rule = Fade(win.nav, "ARTWORK", "HORIZONTAL", ACCENT[1], ACCENT[2], ACCENT[3], 0.7, 0)
+    local rule = Fade(win.nav, "ARTWORK", "HORIZONTAL", 1, 1, 1, 0.7, 0)
+    Tinted(function(r, g, b) rule:SetGradientAlpha("HORIZONTAL", r, g, b, 0.7, r, g, b, 0) end)
     rule:SetHeight(1)
     rule:SetPoint("TOPLEFT", 16, -62)
     rule:SetPoint("TOPRIGHT", -1, -62)
+    local close = CreateFrame("Button", nil, win)
+    close:SetWidth(26); close:SetHeight(26)
+    close:SetPoint("TOPRIGHT", -8, -8)
+    close.sign = Glyph(close, "close", 14)
+    close.sign:SetPoint("CENTER")
+    close.sign:SetVertexColor(0.6, 0.6, 0.63)
+    close:SetScript("OnEnter", function() close.sign:SetVertexColor(1, 1, 1) end)
+    close:SetScript("OnLeave", function() close.sign:SetVertexColor(0.6, 0.6, 0.63) end)
+    close:SetScript("OnClick", function() win:Hide() end)
+    win.icon = win:CreateTexture(nil, "ARTWORK")
+    win.icon:SetWidth(24); win.icon:SetHeight(24)
+    win.icon:SetPoint("TOPLEFT", NAV_W + 29, -26)
+    local rim = CreateFrame("Frame", nil, win)
+    rim:SetPoint("TOPLEFT", win.icon, "TOPLEFT", -8, 8)
+    rim:SetPoint("BOTTOMRIGHT", win.icon, "BOTTOMRIGHT", 8, -8)
+    rim:SetFrameLevel(max(0, win:GetFrameLevel()))
+    Tinted(function(r, g, b) win.icon:SetVertexColor(r, g, b); Box(rim, r, g, b, 0.12, r, g, b, 0.35) end)
+    win.title = Text(win, "", "GameFontNormalLarge")
+    win.title:SetPoint("TOPLEFT", NAV_W + 74, -19)
+    win.about = Text(win, "", "GameFontDisableSmall")
+    win.about:SetPoint("TOPLEFT", NAV_W + 74, -45)
+    win.rule = Fill(win, 1, 1, 1, 0.08, "ARTWORK")
+    win.rule:SetHeight(1)
+    win.rule:SetPoint("TOPLEFT", NAV_W + 1, -114)
+    win.rule:SetPoint("TOPRIGHT", -1, -114)
+    tinsert(UISpecialFrames, name)
+    return win
+end
+ns.UI.NewWindow = NewWindow
+
+local function Build()
+    win = NewWindow("CoACDMOptions", 660)
+    -- Beside the middle, so that the bars stay in view.
+    local at = ns.global.window
+    if type(at) == "table" and tonumber(at[1]) and tonumber(at[2]) then
+        win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2])
+    else
+        win:SetPoint("LEFT", UIParent, "LEFT", 10, 0)
+    end
+    win.Moved = function(self) ns.global.window = { self:GetLeft(), self:GetTop() } end
     win.navScroll = Scroll(win.nav)
     win.navScroll:SetPoint("TOPLEFT", 0, -68)
-    win.navScroll:SetPoint("BOTTOMRIGHT", -1, 48)
+    win.navScroll:SetPoint("BOTTOMRIGHT", -1, 78)
     win.navScroll.child:SetWidth(NAV_W)
     win.navScroll.bar:ClearAllPoints()
     win.navScroll.bar:SetPoint("TOPRIGHT", win.navScroll, "TOPRIGHT", -1, 0)
@@ -2234,7 +2306,10 @@ local function Build()
     win.move:SetPoint("BOTTOM", 0, 14)
     win.move:SetOn(true)
     win.notice = Button(win.nav, "", NAV_W - 32, function() if #ns.errors > 0 then ns.ShowErrors() end end)
-    win.notice:SetPoint("BOTTOM", win.move, "TOP", 0, 6)
+    win.setup = Button(win.nav, "Setup guide", NAV_W - 32, function() ns.OpenGuide() end)
+    win.setup:SetPoint("BOTTOM", win.move, "TOP", 0, 6)
+    Tip(win.setup, "Setup guide", "The big choices one after another, with pictures.")
+    win.notice:SetPoint("BOTTOM", win.setup, "TOP", 0, 6)
     win.notice:Hide()
     win.notice:SetScript("OnEnter", function(self)
         if #ns.errors > 0 then ShowHint(self, "Something went wrong", "Click to see the text and copy it.")
@@ -2242,33 +2317,6 @@ local function Build()
     end)
     win.notice:SetScript("OnLeave", HideHint)
     win.heads = { Text(win.navScroll.child, "", "Section"), Text(win.navScroll.child, "", "Section") }
-    local close = CreateFrame("Button", nil, win)
-    close:SetWidth(26); close:SetHeight(26)
-    close:SetPoint("TOPRIGHT", -8, -8)
-    close.sign = Glyph(close, "close", 14)
-    close.sign:SetPoint("CENTER")
-    close.sign:SetVertexColor(0.6, 0.6, 0.63)
-    close:SetScript("OnEnter", function() close.sign:SetVertexColor(1, 1, 1) end)
-    close:SetScript("OnLeave", function() close.sign:SetVertexColor(0.6, 0.6, 0.63) end)
-    close:SetScript("OnClick", function() win:Hide() end)
-    win.icon = win:CreateTexture(nil, "ARTWORK")
-    win.icon:SetWidth(24); win.icon:SetHeight(24)
-    win.icon:SetPoint("TOPLEFT", NAV_W + 29, -26)
-    win.icon:SetVertexColor(ACCENT[1], ACCENT[2], ACCENT[3])
-    local rim = CreateFrame("Frame", nil, win)
-    rim:SetPoint("TOPLEFT", win.icon, "TOPLEFT", -8, 8)
-    rim:SetPoint("BOTTOMRIGHT", win.icon, "BOTTOMRIGHT", 8, -8)
-    rim:SetFrameLevel(max(0, win:GetFrameLevel()))
-    Box(rim, ACCENT[1], ACCENT[2], ACCENT[3], 0.12, ACCENT[1], ACCENT[2], ACCENT[3], 0.35)
-    win.title = Text(win, "", "GameFontNormalLarge")
-    win.title:SetPoint("TOPLEFT", NAV_W + 74, -19)
-    win.about = Text(win, "", "GameFontDisableSmall")
-    win.about:SetPoint("TOPLEFT", NAV_W + 74, -45)
-    win.rule = Fill(win, 1, 1, 1, 0.08, "ARTWORK")
-    win.rule:SetHeight(1)
-    win.rule:SetPoint("TOPLEFT", NAV_W + 1, -114)
-    win.rule:SetPoint("TOPRIGHT", -1, -114)
-
     win.head = CreateFrame("Frame", nil, win)
     win.head:SetPoint("TOPLEFT", win, "TOPLEFT", NAV_W + 1, -16)
     win.head:SetPoint("RIGHT", win, "RIGHT", -20, 0)
@@ -2321,12 +2369,12 @@ local function Build()
         if dragIcon then dragIcon:Hide() end
         SetPreview()
     end)
-    tinsert(UISpecialFrames, "CoACDMOptions")
     ns.window, ns.pages, ns.navRows, ns.spellsPage, ns.iconPages, ns.folded = win, pages, navRows, spells, iconPages, folded
 end
 
 -- key: a bar, "reminders", "pulse" (the flash's mover) or nothing.
 function ns.OpenOptions(key)
+    if ns.guide then ns.guide:Hide() end
     if not win then Build() end
     if key == "pulse" then view = "alerts"
     elseif key == "reminders" then view = "reminders"

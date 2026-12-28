@@ -970,11 +970,12 @@ local function SetEntry(bar, f, entry, isAura)
 end
 
 local usable = {}
+local sampling -- a picture for a character that hardly knows a spell yet
 local function BuildCooldownBar(bar)
     local n = 0
     bar.scaled = nil
     for _, entry in ipairs((ns.GetList(bar.key))) do
-        if ns.EntryUsable(entry) and n < (bar.limit or 1e9) then
+        if (sampling or ns.EntryUsable(entry)) and n < (bar.limit or 1e9) then
             n = n + 1
             usable[n] = entry
             local o = ns.IconOpts(bar.key, entry)
@@ -1967,12 +1968,13 @@ local function BuildToolbar()
     toolbar:SetFrameStrata("DIALOG")
     UI.Box(toolbar, 0.05, 0.054, 0.063, 0.97, 1, 1, 1, 0.14)
     local line = UI.Fade(toolbar, "ARTWORK", "HORIZONTAL", a[1], a[2], a[3], 0.9, 0)
+    UI.Tinted(function(r, g, b) line:SetGradientAlpha("HORIZONTAL", r, g, b, 0.9, r, g, b, 0) end)
     line:SetHeight(2)
     line:SetPoint("TOPLEFT", 1, -1)
     line:SetPoint("TOPRIGHT", -1, -1)
     local sign = UI.Glyph(toolbar, "move", 20)
     sign:SetPoint("TOPLEFT", 16, -16)
-    sign:SetVertexColor(a[1], a[2], a[3])
+    UI.Tinted(function(r, g, b) sign:SetVertexColor(r, g, b) end)
     local t = UI.Text(toolbar, "Move the bars", "GameFontNormal")
     t:SetPoint("TOPLEFT", 48, -11)
     t = UI.Text(toolbar, "Drag to move, click for the settings. Mouse wheel: one pixel, with Shift sideways.", "Section")
@@ -2486,7 +2488,8 @@ local function DrawAll(p, o)
     return l, r, b, t
 end
 -- Draws profile p into frame f. o: w, h = size of the picture, limit = { [bar]
--- or all = icons at most }, figure = leave room for the character.
+-- or all = icons at most }, figure = leave room for the character, sample = also
+-- spells the character does not know.
 function ns.DrawStage(f, p, o)
     local root = f.stage
     if not root then
@@ -2495,7 +2498,8 @@ function ns.DrawStage(f, p, o)
         root.pool, root.bars, root.k = {}, {}, 1
         f.stage = root
     end
-    local db, real, px, d1, d2, d3, un = ns.db, bars, ns.px, dirtyCD, dirtyAura, dirtyLayout, unsettled
+    local db, real, px, d1, d2, d3, un, ask = ns.db, bars, ns.px, dirtyCD, dirtyAura, dirtyLayout, unsettled, askAgain
+    sampling = o.sample
     local base = px * UIParent:GetEffectiveScale() / f:GetEffectiveScale()
     p.locked, p.tooltips = false, false
     ns.db, bars, stage = p, root.bars, root
@@ -2511,7 +2515,7 @@ function ns.DrawStage(f, p, o)
             root.k = k
         end
     end)
-    ns.db, bars, stage, ns.px, dirtyCD, dirtyAura, dirtyLayout, unsettled = db, real, nil, px, d1, d2, d3, un
+    ns.db, bars, stage, ns.px, dirtyCD, dirtyAura, dirtyLayout, unsettled, askAgain, sampling = db, real, nil, px, d1, d2, d3, un, ask, nil
     if not ok then ns.Fail("a preview", err) end
     return root
 end

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- New: a setup guide with live pictures of your own bars. Spec, layout, style, block, colours, spells, buffs, resources and reminders one after another. It opens once for new characters, and any time with `/ccdm setup` or the button in the options. "Undo all" takes everything back.
+- Every character now has settings of its own instead of sharing the profile "Default". Characters you already play take a copy of what they used, so nothing changes at first. "Copy settings from..." under Profiles takes over another character's. Window size, position and the minimap button are per character too.
+- Recommended spells go on Essential or Utility as soon as you learn them, now also on bars you have edited. A spell you took off stays off. The switch is in the guide and under General; when it is off, new spells wait under "Available".
+- The options window can wear any colour, not only that of your class.
+- Exported strings carry the name of your spec instead of your character's.
+
 ## 1.2.0
 
 - Reminder for group members without your buff: while nobody without it is in range the icon is grey, faded and not clickable, and says "(not in range)".
