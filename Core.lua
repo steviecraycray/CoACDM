@@ -83,6 +83,7 @@ local DEFAULTS = {
         enabled = true, size = 40, spacing = 6, x = 0, y = 170, labels = true, glow = true,
         combat = false, resting = true, mounted = false,
         group = true, threat = true, weapon = true, pet = false,
+        single = false, names = "single", nameMax = 8, nameClass = true, nameColor = { 1, 1, 1 },
         food = true, flask = true, consumables = "raid",
     },
 }
@@ -113,8 +114,10 @@ function ns.BarDefaults(id)
 end
 -- A colour is { r, g, b }, with class = true the class colour of the character
 -- (the three numbers then wait for the day it is switched off).
-function ns.ClassColor()
-    local c = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[ns.class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[ns.class])
+function ns.ClassColor(class) -- of another player: class = their class token
+    class = class or ns.class
+    if not class then return 1, 1, 1 end
+    local c = (CUSTOM_CLASS_COLORS and CUSTOM_CLASS_COLORS[class]) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
     if type(c) == "table" and type(c.r) == "number" then return c.r, c.g, c.b end
     return 0.2, 0.84, 0.65
 end

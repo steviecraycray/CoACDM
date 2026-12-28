@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Reminder for group members without your buff: while nobody without it is in range the icon is grey, faded and not clickable, and says "(not in range)".
+- Buffs that go on one player at a time are no longer counted for the group by default. Switch on "Also buffs for one player at a time" under Buff reminders to get them back, now with the names of the players: each click buffs the next one from top to bottom. Players out of range or out of sight move to the end.
+- The names can be shown for all group buffs or not at all, in the colour of each player's class or in one of your own.
+
 ## 1.1.1
 
 - A spell without charges left shows the time until its next charge.

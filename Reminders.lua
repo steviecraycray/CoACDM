@@ -4,7 +4,7 @@
 local _, ns = ...
 
 local UnitAura, UnitExists = UnitAura, UnitExists
-local floor, min = math.floor, math.min
+local min, max, sort, format = math.min, math.max, table.sort, string.format
 local MAX = 8
 
 local clickBar, combatBar
@@ -96,15 +96,84 @@ local function GroupUnits()
     end
     return units
 end
-local function MissingInGroup(names)
-    local n = 0
+
+-- Whether a buff reaches a group member. The client measures 11, 28 and about 40
+-- yards and nothing beyond: what reaches farther counts as 40.
+local function InRange(spell, unit)
+    local yards = ns.BuffReach[spell]
+    if yards and yards < 40 then
+        return CheckInteractDistance(unit, yards < 20 and 2 or 4) and true or false
+    end
+    if not yards then
+        local ok, r = ns.Ask(IsSpellInRange, spell, unit)
+        if ok and r then return r == 1 end
+    end
+    return not UnitInRange or UnitInRange(unit) and true or false
+end
+
+-- After a click: who was just buffed waits a moment for the aura, who could not
+-- be reached (no line of sight and the like) goes behind the others.
+local done, late = {}, {}
+local FAILS = {}
+for _, k in ipairs({ "LINE_OF_SIGHT", "OUT_OF_RANGE", "LOWLEVEL", "HIGHLEVEL", "AURA_BOUNCED", "BAD_TARGETS", "TARGETS_DEAD",
+    "TARGET_NOT_IN_PARTY", "TARGET_NOT_IN_RAID", "IMMUNE", "VISION_OBSCURED" }) do
+    local text = _G["SPELL_FAILED_" .. k]
+    if type(text) == "string" then FAILS[text] = true end
+end
+
+-- The members without a buff, in the order they are buffed: { unit, name, class,
+-- id, near }. Those out of range come last.
+local function MissingInGroup(names, key)
+    local l, now = {}, GetTime()
     for _, u in ipairs(units) do
         if UnitExists(u) and UnitIsConnected(u) and not UnitIsDeadOrGhost(u) and UnitIsVisible(u)
             and not UnitIsUnit(u, "player") and not HasAny(u, names) then
-            n = n + 1
+            local id = key .. (UnitGUID(u) or u)
+            if (done[id] or 0) <= now then
+                local _, class = UnitClass(u)
+                l[#l + 1] = { unit = u, name = UnitName(u) or "?", class = class, id = id, pos = #l }
+            end
         end
     end
-    return n
+    return l
+end
+local function Rank(m) return not m.near and 2 or m.late and 1 or 0 end
+local function Before(a, b)
+    local x, y = Rank(a), Rank(b)
+    if x ~= y then return x < y end
+    return a.pos < b.pos
+end
+-- Looks up who is in range. True if that changed anything.
+local function Measure(d)
+    local now, changed, near = GetTime(), false, 0
+    for _, m in ipairs(d.miss) do
+        local r, l = InRange(d.spell, m.unit), (late[m.id] or 0) > now
+        if r ~= m.near or l ~= m.late then m.near, m.late, changed = r, l, true end
+        if r then near = near + 1 end
+    end
+    if changed then sort(d.miss, Before) end
+    d.near = near
+    return changed
+end
+
+local function Paint(m)
+    local cfg, r, g, b = ns.db.reminders
+    if cfg.nameClass then r, g, b = ns.ClassColor(m.class) else r, g, b = ns.Color(cfg.nameColor) end
+    local k = m.near and 255 or 125
+    return format("|cff%02x%02x%02x%s|r", r * k, g * k, b * k, (m.name:gsub("|", "")))
+end
+-- The text below the icon, one line per entry.
+local function GroupLines(d)
+    local cfg, n = ns.db.reminders, #d.miss
+    local named = cfg.names == "all" or cfg.names == "single" and d.single
+    local l = { n .. " missing" .. (named and d.near > 0 and ":" or "") }
+    if d.near == 0 then l[2] = "(not in range)"
+    elseif d.near < n and not named then l[2] = "(" .. n - d.near .. " not in range)" end
+    if named then
+        for i = 1, min(n, cfg.nameMax) do l[#l + 1] = Paint(d.miss[i]) end
+        if n > cfg.nameMax then l[#l + 1] = "+ " .. n - cfg.nameMax .. " more" end
+    end
+    return l
 end
 
 local function PlayerHasPrefix(...)
@@ -152,6 +221,7 @@ local function Push(icon, label, spell, item)
     local n = #list + 1
     if n > MAX then return end
     list[n] = { icon = icon or "Interface\\Icons\\INV_Misc_QuestionMark", label = label, spell = spell, item = item }
+    return list[n]
 end
 
 local function Collect()
@@ -171,9 +241,13 @@ local function Collect()
                 local _, icon = ns.EntryInfo(spell)
                 if not HasAny("player", names) then
                     Push(icon, spell, spell)
-                elseif line.group and inGroup and cfg.group then
-                    local n = MissingInGroup(names)
-                    if n > 0 then Push(icon, n .. " missing", spell) end
+                elseif line.group and inGroup and cfg.group and (cfg.single or ns.BuffReach[spell]) then
+                    local miss = MissingInGroup(names, line.key)
+                    local d = miss[1] and Push(icon, #miss .. " missing", spell)
+                    if d then
+                        d.miss, d.single = miss, not ns.BuffReach[spell]
+                        Measure(d)
+                    end
                 end
             end
         end
@@ -207,6 +281,17 @@ end
 --------------------------------------------------------------------------------
 --  Display
 --------------------------------------------------------------------------------
+local clicked -- the last click for group members: { at, spell, id = whom }
+local ruler   -- measures the lines of a label
+local function LabelWidth(lines)
+    ns.Font(ruler, 10)
+    local w = 0
+    for _, s in ipairs(lines) do
+        ruler:SetText(s)
+        w = max(w, ruler:GetStringWidth() or 0)
+    end
+    return w
+end
 local function CreateButton(parent, secure)
     local b = CreateFrame(secure and "Button" or "Frame", nil, parent, secure and "SecureActionButtonTemplate" or nil)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
@@ -231,9 +316,18 @@ local function CreateButton(parent, secure)
             local e = self.data.spell and ns.known[self.data.spell]
             if e then GameTooltip:SetHyperlink("spell:" .. e.spellID)
             else GameTooltip:SetText(self.data.item or self.data.label) end
+            local d = self.data
+            if d.miss then
+                if d.near == 0 then GameTooltip:AddLine("Nobody without it is in range.", 1, 0.3, 0.3)
+                elseif d.single then GameTooltip:AddLine("Click: " .. Paint(d.miss[1]), 1, 1, 1) end
+            end
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        b:SetScript("PostClick", function(self)
+            local d = self.data
+            clicked = d and d.miss and d.near > 0 and { at = GetTime(), spell = d.spell, id = d.single and d.miss[1].id } or nil
+        end)
     end
     b:Hide()
     return b
@@ -243,6 +337,16 @@ local function Fill(bar, secure)
     local cfg = ns.db.reminders
     local n = #list
     local step = cfg.size + cfg.spacing + (cfg.labels and 14 or 0)
+    -- Icons stand evenly, with more room around a long text.
+    local total = 0
+    for i = 1, n do
+        local d = list[i]
+        d.lines = cfg.labels and d.miss and GroupLines(d) or nil
+        d.width = d.lines and LabelWidth(d.lines) + 8 or step + 4
+        d.room = max(step, d.lines and d.width or 0)
+        total = total + d.room
+    end
+    local x = -total / 2
     for i = 1, MAX do
         local b, d = bar.buttons[i], list[i]
         b.data = d
@@ -252,20 +356,25 @@ local function Fill(bar, secure)
             b.glow:SetWidth(cfg.size * 1.75)
             b.glow:SetHeight(cfg.size * 1.75)
             ns.Font(b.label, 10)
-            b.label:SetWidth(step + 4)
-            b.label:SetText(cfg.labels and d.label or "")
+            b.label:SetWidth(d.width)
+            b.label:SetText(d.lines and table.concat(d.lines, "\n") or cfg.labels and d.label or "")
             b.tex:SetTexture(d.icon)
+            local far = d.miss and d.near == 0
+            b.tex:SetDesaturated(far and 1 or nil)
+            b:SetAlpha(far and 0.7 or 1)
             b.glow:SetVertexColor(ns.Color(ns.db.glowColor))
-            if cfg.glow then b.glow:Show() else b.glow:Hide() end
+            if cfg.glow and not far then b.glow:Show() else b.glow:Hide() end
             b:ClearAllPoints()
-            b:SetPoint("CENTER", bar, "CENTER", (i - (n + 1) / 2) * step, 0)
+            b:SetPoint("CENTER", bar, "CENTER", x + d.room / 2, 0)
+            x = x + d.room
             if secure then
-                b:SetAttribute("type", d.spell and "spell" or d.item and "item" or nil)
+                b:SetAttribute("type", not far and (d.spell and "spell" or d.item and "item") or nil)
                 b:SetAttribute("spell", d.spell)
                 b:SetAttribute("item", d.item)
-                b:SetAttribute("unit", d.spell and "player" or nil)
+                b:SetAttribute("unit", d.spell and (d.single and d.miss[1].unit or "player") or nil)
             end
             b:Show()
+            if secure and GameTooltip:IsOwned(b) then b:GetScript("OnEnter")(b) end
         else
             b:Hide()
         end
@@ -289,6 +398,17 @@ local function Update()
     Fill(clickBar, true)
 end
 
+-- Range has no event: only who is in reach is looked up again, not the auras.
+local function Ranges()
+    local changed = false
+    for _, d in ipairs(list) do
+        if d.miss and Measure(d) then changed = true end
+    end
+    if not changed then return end
+    if not InCombatLockdown() then Fill(clickBar, true)
+    elseif combatBar:IsShown() then Fill(combatBar) end
+end
+
 local function Style()
     local cfg = ns.db.reminders
     if not InCombatLockdown() then
@@ -308,11 +428,14 @@ local t, slow, groupDirty = 0, 0, false
 driver:SetScript("OnUpdate", function(_, el)
     t, slow = t + el, slow + el
     -- At most twice a second when something changed; every 3 s regardless
-    -- (weapon enchants and range have no event).
+    -- (weapon enchants have no event), range twice a second.
     if t < 0.5 then return end
-    if dirty or slow >= 3 or (groupDirty and slow >= 1.5) then
+    if dirty or slow >= 3 or (groupDirty and (slow >= 1.5 or clicked and GetTime() - clicked.at < 3)) then
         t, slow, dirty, groupDirty = 0, 0, false, false
         Update()
+    else
+        t = 0
+        Ranges()
     end
 end)
 driver:SetScript("OnEvent", function(_, event, arg1, arg2)
@@ -324,6 +447,10 @@ driver:SetScript("OnEvent", function(_, event, arg1, arg2)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         -- Remember which buff of a family the player uses.
         if arg1 ~= "player" or not arg2 then return end
+        if clicked and clicked.id and clicked.spell == arg2 and GetTime() - clicked.at < 3 then
+            done[clicked.id], late[clicked.id] = GetTime() + 2, nil
+            clicked.id, t, dirty = nil, 0.5, true -- the next one at once
+        end
         local base = arg2:gsub("^Greater ", "")
         for _, line in ipairs(ns.ClassLines()) do
             for i = 1, #line do
@@ -331,6 +458,12 @@ driver:SetScript("OnEvent", function(_, event, arg1, arg2)
             end
         end
         if IsWeaponSpell(arg2) then ns.char.pick[(ns.specKey or 0) .. ":weapon"] = arg2 end
+        return
+    elseif event == "UI_ERROR_MESSAGE" then
+        if clicked and clicked.id and FAILS[arg1] and GetTime() - clicked.at < 1.5 then
+            late[clicked.id] = GetTime() + 10
+            clicked.id, t = nil, 0.5
+        end
         return
     elseif event == "UNIT_PET" then
         if arg1 == "player" and UnitExists("pet") then ns.char.hadPet = true end
@@ -353,13 +486,15 @@ ns.On("READY", function()
         clickBar.buttons[i] = CreateButton(clickBar, true)
         combatBar.buttons[i] = CreateButton(combatBar, false)
     end
+    ruler = combatBar:CreateFontString(nil, "OVERLAY")
+    ruler:Hide()
     Style()
     RegisterStateDriver(clickBar, "visibility", "[combat] hide; show")
     ns.AddMover("reminders", clickBar, function() return "Buff reminders" end, function() return ns.db.reminders end, function() return "CENTER" end, Style)
     dead = UnitIsDeadOrGhost("player") and true or false
     for _, e in ipairs({ "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "PLAYER_ENTERING_WORLD", "PLAYER_UPDATE_RESTING", "PARTY_MEMBERS_CHANGED", "RAID_ROSTER_UPDATE",
-        "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "UNIT_PET", "BAG_UPDATE", "ZONE_CHANGED_NEW_AREA" }) do
+        "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "UNIT_PET", "BAG_UPDATE", "UI_ERROR_MESSAGE", "ZONE_CHANGED_NEW_AREA" }) do
         pcall(driver.RegisterEvent, driver, e)
     end
     driver:Show()
