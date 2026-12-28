@@ -1494,6 +1494,8 @@ end
 
 -- bar.parts: what holds a share of the stacks (key, count, icon). bar.seq: the
 -- same one by one, in the order they came.
+-- Their icons, for who has not had one yet.
+local OATH_ICON = { ["Righteous Lunge"] = 807929, ["Condemn"] = 804922, ["Retribution"] = 804924, ["Holy Cleave"] = 804903 }
 local PREVIEW_OATH = { "Righteous Lunge", "Condemn", "Righteous Lunge", "Retribution", "Holy Cleave", "Righteous Lunge", "Condemn" }
 local function ReadParts(bar, def, total)
     local parts, seq = bar.parts or {}, bar.seq or {}
@@ -1542,8 +1544,9 @@ end
 
 local function DrawLegend(bar, c)
     local f, n = bar.box, 0
+    local size, off
     if c.legend and bar.def.parts then
-        local size, off = Snap(max(14, c.size * 1.2)), Snap(4) + ns.Reach(c)
+        size, off = Snap(max(14, c.size * 1.2)), Snap(4) + ns.Reach(c)
         for i, p in ipairs(bar.parts) do
             if p.count > 0 then
                 n = n + 1
@@ -1560,6 +1563,7 @@ local function DrawLegend(bar, c)
         end
     end
     for i = n + 1, #f.legend do local l = f.legend[i]; l.bg:Hide(); l.tex:Hide(); l.text:Hide() end
+    f.legendW = n > 0 and off + n * (size + ns.Gap(2)) or nil -- the room it takes beside the bar
 end
 
 local function ValueText(c, single, n, top, isMana)
@@ -1614,7 +1618,7 @@ local function UpdateRes(bar, now)
                 for _, p in ipairs(bar.parts) do
                     if p.key == PREVIEW_OATH[i] then
                         p.count = p.count + 1
-                        p.icon = select(2, ns.EntryInfo("Oath: " .. p.key))
+                        p.icon = select(2, ns.SpellInfo(OATH_ICON[p.key])) or select(2, ns.EntryInfo("Oath: " .. p.key))
                     end
                 end
             end
@@ -1655,7 +1659,7 @@ local function UpdateRes(bar, now)
         end
     end
     SetString(f.value, n > 0 and ValueText(c, bar.single, n, top) or (c.resText ~= "none" and bar.single and "0" or ""))
-    if def.parts then DrawLegend(bar, c) else for _, l in ipairs(f.legend) do l.bg:Hide(); l.tex:Hide(); l.text:Hide() end end
+    if def.parts then DrawLegend(bar, c) else f.legendW = nil; for _, l in ipairs(f.legend) do l.bg:Hide(); l.tex:Hide(); l.text:Hide() end end
     bar.fake = preview or nil
     -- time
     if exp and dur > 0 then SetTimer(f, exp, dur) else SetTimer(f, nil) end
@@ -2482,6 +2486,11 @@ local function DrawAll(p, o)
             bar:Show()
             local out = ns.Reach(bar.cfg)
             l, r = min(l, bar.l - out), max(r, bar.l + bar.w + out)
+            local f = bar.isRes and bar.cfg.kind ~= "power" and bar.box
+            if f then -- what stands beside a resource
+                l = min(l, bar.l - (f.legendW or 0))
+                if f.text:IsShown() then r = max(r, bar.l + bar.w + out + 6 + (f.text:GetStringWidth() or 0) + max(0, bar.cfg.timerX)) end
+            end
             b, t = min(b, bar.b - out), max(t, bar.b + bar.h + out)
         end
     end

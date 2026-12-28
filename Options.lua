@@ -1512,6 +1512,7 @@ local function StyleSample(p, w, h)
     e.enabled, e.anchor, e.x, e.y, e.grow, e.align, e.perRow = true, "", 0, 0, "DOWN", "CENTER", 6
     Stack("power", "essential")
     Stack("class", "power")
+    b.class.legend, b.class.timer = false, false
     e = b.buffs
     e.enabled, e.anchor, e.side, e.ax, e.ay, e.grow, e.align = true, b.power.side == "BOTTOM" and "power" or "essential", "BOTTOM", 0, -3, "DOWN", "CENTER"
     if e.style == "bar" then e.perRow = 1 end
@@ -1555,7 +1556,7 @@ local function RefreshPresets()
     local own = {}
     for n in pairs(CoACDMDB.presets) do own[#own + 1] = n end
     table.sort(own)
-    for _, n in ipairs(own) do list[#list + 1] = { name = n, text = "Your own preset.", data = CoACDMDB.presets[n], own = true } end
+    for _, n in ipairs(own) do list[#list + 1] = { name = n, text = ns.Summary(CoACDMDB.presets[n]), data = CoACDMDB.presets[n], own = true } end
     for _, b in ipairs(ns.PRESETS) do list[#list + 1] = b end
     for i, d in ipairs(list) do
         local c = cards[i]
@@ -1588,6 +1589,27 @@ local function RefreshPresets()
                 Refresh()
             end)
             c.del:SetPoint("BOTTOMRIGHT", c.apply, "BOTTOMLEFT", -4, 0)
+            c.ren = Button(c, "Rename", 64, function()
+                if not c.edit then
+                    c.edit = Edit(c, THUMB_W - 16)
+                    c.edit:SetPoint("BOTTOMLEFT", 8, 36)
+                    c.edit:SetFrameLevel(c:GetFrameLevel() + 20)
+                    c.edit:SetMaxLetters(24)
+                    c.edit:SetScript("OnEditFocusLost", function(self) self:Hide(); c.name:Show() end)
+                    c.edit:SetScript("OnEnterPressed", function(self)
+                        local new = self:GetText()
+                        self:ClearFocus()
+                        if not ns.RenamePreset(c.d.name, new) then ns.Print("That name is empty or taken.") end
+                        Refresh()
+                    end)
+                end
+                c.edit:SetText(c.d.name)
+                c.edit:Show()
+                c.name:Hide()
+                c.edit:SetFocus()
+                c.edit:HighlightText()
+            end)
+            c.ren:SetPoint("BOTTOMRIGHT", c.del, "BOTTOMLEFT", -4, 0)
             c.Draw = function()
                 local root = ns.DrawStage(c.view, ns.PresetResult(c.d.data),
                     { w = THUMB_W - 2, h = THUMB_H, figure = true, limit = { all = 8, buffs = 5, debuffs = 3, guardians = 2 } })
@@ -1604,7 +1626,9 @@ local function RefreshPresets()
         c.d = d
         c.name:SetText(d.name)
         c.text:SetText(d.text)
-        if d.own then c.del:Show() else c.del:Hide() end
+        if c.edit then c.edit:Hide(); c.name:Show() end
+        c.text:SetWidth(THUMB_W - (d.own and 236 or 100))
+        if d.own then c.del:Show(); c.ren:Show() else c.del:Hide(); c.ren:Hide() end
         Queue(c)
         c:Show()
     end
@@ -2200,7 +2224,9 @@ local function NewWindow(name, h)
     win:SetHeight(h)
     win:SetScale(tonumber(ns.global.scale) or 1)
     win:SetFrameStrata("DIALOG")
-    win:SetToplevel(true)
+    -- Not SetToplevel: each click then lifts the window by all levels inside it,
+    -- until everything sits on the highest there is and fills cover their frames.
+    win:SetFrameLevel(5)
     win:EnableMouse(true)
     win:SetMovable(true)
     win:SetClampedToScreen(true)

@@ -1017,6 +1017,7 @@ function ns.SetGlue(p, on)
         end
     end
 end
+local LOOSE = "Loose bars (old look)"
 function ns.ApplyProfile(force)
     local name = Wanted()
     if not CoACDMDB.profiles[name] then CoACDMDB.profiles[name] = {} end
@@ -1028,7 +1029,7 @@ function ns.ApplyProfile(force)
     -- Once: the profiles in use become a block. The look from before stays as a
     -- preset.
     if old then
-        if type(CoACDMDB.presets) == "table" and rev >= 3 then CoACDMDB.presets["Before the update" .. (name ~= "Default" and " (" .. name .. ")" or "")] = Complete(old) end
+        if type(CoACDMDB.presets) == "table" and rev >= 3 then CoACDMDB.presets[LOOSE .. (name ~= "Default" and " (" .. name .. ")" or "")] = Complete(old) end
         ns.SetGlue(p, true)
         p.font = "Expressway"
     end
@@ -1266,6 +1267,21 @@ function ns.SavePreset(name)
     return true
 end
 
+function ns.RenamePreset(old, new)
+    local p = CoACDMDB.presets
+    new = strtrim(new or "")
+    if new == old then return true end
+    if new == "" or p[new] or not p[old] then return false end
+    p[new], p[old] = p[old], nil
+    return true
+end
+-- What a preset is about, in a few words.
+function ns.Summary(p)
+    local b = type(p.bars) == "table" and p.bars or {}
+    local e, u = b.essential or {}, b.buffs or {}
+    return format("%s, %d px icons, buffs as %s", p.glue and "One block" or "Loose bars", e.size or 44, u.style == "icon" and "icons" or "bars")
+end
+
 --------------------------------------------------------------------------------
 --  Export strings: "CCDM1:" + base64 of a plain table notation. Read by the
 --  parser below, never run as code.
@@ -1481,9 +1497,10 @@ f:SetScript("OnEvent", function(self, event, arg1)
         -- Once: what the user had built before there were presets becomes one.
         if type(CoACDMDB.presets) ~= "table" then
             CoACDMDB.presets = {}
-            if used then ns.SavePreset("My setup") end
+            if used then ns.SavePreset("First setup") end
         end
         for n, d in pairs(CoACDMDB.presets) do if type(d) ~= "table" then CoACDMDB.presets[n] = nil end end
+        ns.RenamePreset("Before the update", LOOSE)
         self:UnregisterEvent("ADDON_LOADED")
     elseif event == "PLAYER_LOGIN" then
         -- UnitClass can be missing while the files load.

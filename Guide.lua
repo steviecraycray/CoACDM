@@ -341,12 +341,12 @@ end
 local function Same(a, b) return a and b and a.data == b.data end
 local function BuildLayout(p)
     Cards(p, 5, 92, function()
-        local l = { { name = "As in the first step", chosen = not state.preset, text = "Sizes and places stay as they are.", data = nil } }
+        local l = { { name = "Keep as it is", chosen = not state.preset, text = "Sizes and places stay as they are.", data = nil } }
         local own = {}
         for n in pairs(CoACDMDB.presets) do own[#own + 1] = n end
         table.sort(own)
         for _, d in ipairs(ns.PRESETS) do l[#l + 1] = { name = d.name, text = d.text, preset = d } end
-        for _, n in ipairs(own) do l[#l + 1] = { name = n, text = "Your own preset.", preset = { data = CoACDMDB.presets[n] } } end
+        for _, n in ipairs(own) do l[#l + 1] = { name = n, text = "Your own. " .. ns.Summary(CoACDMDB.presets[n]), preset = { data = CoACDMDB.presets[n] } } end
         for _, c in ipairs(l) do
             local pr = c.preset
             if pr then c.chosen = Same(state.preset, pr) end

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- Pictures of styles and presets no longer reach out of their cards. The icons beside a class resource (Oaths, for example) and its time now count as part of the picture, and example Oaths have their real icons instead of question marks.
+- Fills of bars covered their frames and texts in the options after some clicks: the window climbed one step with each click until everything was on the same level.
+- Your own presets can be renamed, and their cards say what is in them. "Before the update" is now called "Loose bars (old look)".
+
 ## 1.3.0
 
 - New: a setup guide with live pictures of your own bars. Spec, layout, style, block, colours, spells, buffs, resources and reminders one after another. It opens once for new characters, and any time with `/ccdm setup` or the button in the options. "Undo all" takes everything back.
