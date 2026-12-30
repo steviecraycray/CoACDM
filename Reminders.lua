@@ -292,6 +292,20 @@ local function LabelWidth(lines)
     end
     return w
 end
+local looking
+local function Look()
+    if not MouselookStart or not IsMouseButtonDown then return end
+    if not looking then
+        looking = CreateFrame("Frame")
+        looking:Hide()
+        looking:SetScript("OnUpdate", function(self)
+            if not IsMouseButtonDown("RightButton") then self:Hide(); MouselookStop() end
+        end)
+    end
+    GameTooltip:Hide()
+    MouselookStart()
+    looking:Show()
+end
 local function CreateButton(parent, secure)
     local b = CreateFrame(secure and "Button" or "Frame", nil, parent, secure and "SecureActionButtonTemplate" or nil)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
@@ -309,7 +323,9 @@ local function CreateButton(parent, secure)
     b.label = b:CreateFontString(nil, "OVERLAY")
     b.label:SetPoint("TOP", b, "BOTTOM", 0, -2)
     if secure then
-        b:RegisterForClicks("AnyUp")
+        b:RegisterForClicks("LeftButtonUp")
+        -- The right button turns the camera here as anywhere else.
+        b:SetScript("OnMouseDown", function(_, btn) if btn == "RightButton" then Look() end end)
         b:SetScript("OnEnter", function(self)
             if not self.data then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -368,7 +384,9 @@ local function Fill(bar, secure)
             b:SetPoint("CENTER", bar, "CENTER", x + d.room / 2, 0)
             x = x + d.room
             if secure then
-                b:SetAttribute("type", not far and (d.spell and "spell" or d.item and "item") or nil)
+                local kind = not far and (d.spell and "spell" or d.item and "item") or nil
+                b:SetAttribute("type", kind)
+                b:EnableMouse(kind and true or false) -- nothing to click: the mouse goes through
                 b:SetAttribute("spell", d.spell)
                 b:SetAttribute("item", d.item)
                 b:SetAttribute("unit", d.spell and (d.single and d.miss[1].unit or "player") or nil)

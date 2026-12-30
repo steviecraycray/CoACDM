@@ -1613,13 +1613,7 @@ local function RefreshPresets()
             c.Draw = function()
                 local root = ns.DrawStage(c.view, ns.PresetResult(c.d.data),
                     { w = THUMB_W - 2, h = THUMB_H, figure = true, limit = { all = 8, buffs = 5, debuffs = 3, guardians = 2 } })
-                if not root.figure then
-                    -- where the character stands
-                    root.figure = root:CreateTexture(nil, "BACKGROUND")
-                    root.figure:SetTexture(1, 1, 1, 0.07)
-                    root.figure:SetWidth(30); root.figure:SetHeight(100)
-                    root.figure:SetPoint("CENTER")
-                end
+                ns.UI.Figure(root)
             end
             cards[i] = c
         end
@@ -1635,6 +1629,18 @@ local function RefreshPresets()
     for i = #list + 1, #cards do cards[i]:Hide() end
     presetPage.count = #list
     presetPage.undo:SetAlpha(ns.undo and ns.undo.profile == ns.profile and 1 or 0.35)
+end
+-- Where the character stands on the screen, for the pictures.
+local function Figure(root, text)
+    if not root.figure then
+        root.figure = Glyph(root, "profiles", 64, "BACKGROUND")
+        root.figure:SetPoint("CENTER")
+        root.figure:SetAlpha(0.22)
+        root.you = Text(root, "", "GameFontDisableSmall")
+        root.you:SetPoint("TOP", root.figure, "BOTTOM", 0, 2)
+        root.you:SetAlpha(0.7)
+    end
+    root.you:SetText(text or "")
 end
 local function BuildPresets(p)
     presetPage = p
@@ -2127,7 +2133,7 @@ end
 -- The rarely needed actions of a bar; the destructive ones ask again.
 -- What the move mode borrows, so that it looks the same.
 ns.UI = { Text = Text, Button = Button, Switch = Switch, Box = Box, Glyph = Glyph, Fade = Fade, ShowHint = ShowHint, HideHint = HideHint, accent = ACCENT,
-    Tinted = Tinted, Fill = Fill, Hover = Hover, Tip = Tip, NewPage = NewPage, Unfocus = Unfocus, StyleSample = StyleSample, NAV_W = NAV_W,
+    Tinted = Tinted, Fill = Fill, Hover = Hover, Tip = Tip, NewPage = NewPage, Unfocus = Unfocus, StyleSample = StyleSample, Figure = Figure, NAV_W = NAV_W,
     SetGlyph = SetGlyph, ConfirmButton = ConfirmButton, CloseMenu = function() if menu then menu.catch:Hide() end end, Menu = function() return menu end }
 for _, e in ipairs({ "READY", "STYLE", "PROFILE" }) do ns.On(e, UpdateAccent) end
 local function MoreMenu(owner)

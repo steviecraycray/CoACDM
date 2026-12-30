@@ -518,6 +518,7 @@ function ns.EntryInfo(entry)
         local name, icon, _, id = ns.EntryInfo(pet)
         return name .. " (pet)", icon, "spell", ns.PetAuras[pet] or ns.char.seenPet[pet] or id
     end
+    if entry == "Summons" then return entry, "Interface\\Icons\\Ability_Hunter_BeastCall", "text" end -- the example
     local nth = entry:match("^(.+)#%d+$") -- one of several summons of a name
     if nth then return ns.EntryInfo(nth) end
     local e = ns.known[entry]

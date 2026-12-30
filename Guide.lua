@@ -109,13 +109,6 @@ end
 local function Put(key) return function(v) Set(key, v) end end
 
 local LIMIT = { all = 8, buffs = 4, debuffs = 3, guardians = 2 }
-local function Figure(root)
-    if root.figure then return end
-    root.figure = root:CreateTexture(nil, "BACKGROUND")
-    root.figure:SetTexture(1, 1, 1, 0.07)
-    root.figure:SetWidth(30); root.figure:SetHeight(100)
-    root.figure:SetPoint("CENTER")
-end
 -- The reminders as they would stand on the screen.
 local function DrawReminders()
     local v, r, list = guide.view, ns.db.reminders, {}
@@ -171,7 +164,7 @@ local function DrawView()
     if v.stage then v.stage:Hide() end
     if step.view == "reminders" then DrawReminders() return end
     local root = ns.DrawStage(v, ns.Copy(ns.db), { w = W, h = VIEW_H, figure = true, limit = step.key == "spells" and { all = 14, buffs = 3, debuffs = 3, guardians = 2 } or LIMIT, sample = Sample() })
-    Figure(root)
+    UI.Figure(root, "your character")
     root:Show()
     if not ns.SpecData() and #ns.GetList("essential") + #ns.GetList("utility") == 0 then v.none:SetText("The pictures fill up once your spec is known. You can name it in the first step.") end
 end
@@ -354,7 +347,7 @@ local function BuildLayout(p)
             c.draw = function(v, w, h)
                 -- the chosen one as it is, the others as they would be
                 local prof = c.chosen and ns.Copy(ns.db) or Compose(pr, nil)
-                Figure(ns.DrawStage(v, prof, { w = w, h = h, figure = true, limit = LIMIT, sample = Sample() }))
+                UI.Figure(ns.DrawStage(v, prof, { w = w, h = h, figure = true, limit = LIMIT, sample = Sample() }))
             end
         end
         return l

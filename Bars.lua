@@ -48,17 +48,10 @@ local function CreateIcon(parent)
     f.count = o:CreateFontString(nil, "OVERLAY")
     f.key = o:CreateFontString(nil, "OVERLAY")
     f.key:SetTextColor(0.85, 0.85, 0.85)
-    f:SetScript("OnEnter", function(self)
-        if not self.entry then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        ns.EntryTooltip(self.entry)
-        GameTooltip:Show()
-    end)
-    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f:EnableMouse(false)
     return f
 end
-function ns.EntryTooltip(entry)
+function ns.EntryTooltip(entry, tip)
+    local GameTooltip = tip or GameTooltip
     local name, _, kind, id = ns.EntryInfo(entry)
     if kind == "slot" and GetInventoryItemLink("player", id) then
         GameTooltip:SetInventoryItem("player", id)
@@ -302,7 +295,6 @@ local function StyleIcon(bar, f, opts)
     if c.timer then f.text:Show() else f.text:Hide() end
     -- The same buff on you and on the pet has one picture: the word tells them apart.
     if c.keys or (f.entry and not isBar and petName[f.entry]) then f.key:Show() else f.key:Hide() end
-    f:EnableMouse(db.tooltips and true or false)
     f.desat, f.textColor = nil, nil
     SetActive(f, false)
 end
@@ -1293,14 +1285,6 @@ local function CreateBox(bar)
     f.mark = o:CreateTexture(nil, "ARTWORK")
     f.icon = o:CreateTexture(nil, "ARTWORK")
     f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    f:SetScript("OnEnter", function(self)
-        local d, id = bar.def, bar.trackID
-        if not d then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        if id then GameTooltip:SetHyperlink("spell:" .. id) else GameTooltip:SetText(d.name) end
-        GameTooltip:Show()
-    end)
-    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
     bar.box = f
     return f
 end
@@ -1476,7 +1460,6 @@ local function BuildRes(bar)
             f.mark:SetPoint("CENTER", f, "LEFT", left + (w - left) * c.mark / 100, 0)
             f.mark:Show()
         else f.mark:Hide() end
-        f:EnableMouse(ns.db.tooltips and c.kind ~= "power" and true or false)
         f.shownValue, f.powerValue, f.legendSig = nil, nil, nil
         ns.StopGlow(f)
     end
@@ -2268,6 +2251,41 @@ local function AnimateTimers(bar, now)
     end
 end
 
+-- Tooltips. The bars never take the mouse, or no click on them would reach the
+-- world and the camera; this looks where it is instead. The tooltip is our own:
+-- the client keeps the usual one for what stands behind the bars.
+local tip, hovered
+local function UnderMouse()
+    if not ns.db.tooltips or not ns.db.locked then return end
+    if IsMouselooking and IsMouselooking() then return end
+    local over = GetMouseFocus()
+    if over and over ~= WorldFrame and over ~= UIParent then return end
+    for _, bar in pairs(bars) do
+        if bar:IsShown() and (bar.alpha or 1) > 0 and MouseIsOver(bar) then
+            if bar.isRes then
+                if bar.def and bar.cfg.kind ~= "power" and not bar.collapsed and bar.box:GetAlpha() > 0 then return bar.box, bar end
+            else
+                for i = 1, bar.n do
+                    local f = bar.icons[i]
+                    if f.entry and not f.hid and f:IsShown() and MouseIsOver(f) then return f end
+                end
+            end
+        end
+    end
+end
+local function Hover()
+    local f, res = UnderMouse()
+    if f == hovered then return end
+    hovered = f
+    if not f then tip:Hide() return end
+    if not tip then tip = CreateFrame("GameTooltip", "CoACDMTooltip", UIParent, "GameTooltipTemplate") end
+    tip:SetOwner(f, "ANCHOR_RIGHT")
+    if not res then ns.EntryTooltip(f.entry, tip)
+    elseif res.trackID then tip:SetHyperlink("spell:" .. res.trackID)
+    else tip:SetText(res.def.name) end
+    tip:Show()
+end
+
 local function Drive(el)
     local now = GetTime()
     tText, tUse, tSlow = tText + el, tUse + el, tSlow + el
@@ -2308,6 +2326,7 @@ local function Drive(el)
     if unsettled then Settle() end
     if tText >= 0.1 then
         tText = 0
+        Hover()
         CheckHelpers(now)
         for _, bar in pairs(bars) do
             if bar.isRes and bar:IsShown() and bar.box then
@@ -2451,7 +2470,6 @@ local function DrawBar(bar, now, limit)
         local f = bar.icons[i]
         TimeText(f, now)
         f.cd:Hide()
-        f:EnableMouse(false)
     end
     if c.style == "bar" then AnimateTimers(bar, now) end
 end

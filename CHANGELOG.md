@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2
+
+- The bars no longer catch the mouse. With tooltips switched on, every icon blocked clicks and turning the camera, even icons that were not visible. Tooltips still work.
+- Over a buff reminder the right mouse button turns the camera; a left click still casts. Reminders without anything to click let the mouse through.
+- The grey block in the pictures stood for your character. It is now a small figure with a caption.
+- The example of a summon has a picture instead of a question mark.
+
 ## 1.3.1
 
 - Pictures of styles and presets no longer reach out of their cards. The icons beside a class resource (Oaths, for example) and its time now count as part of the picture, and example Oaths have their real icons instead of question marks.
